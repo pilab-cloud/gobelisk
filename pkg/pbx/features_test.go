@@ -172,28 +172,36 @@ func startServer(t *testing.T, cfg *config.Config, dp *dialplan.DialPlan) *net.U
 // need to close it or inspect it.
 func startServerWith(t *testing.T, cfg *config.Config, dp *dialplan.DialPlan, opts ...ServerOpts) (*Server, *net.UDPAddr) {
 	t.Helper()
-	port := freeUDPPort(t)
 	opts = append([]ServerOpts{
 		WithConfig(cfg),
 		WithDialPlan(dp),
 		WithLogger(zerolog.Nop()),
 	}, opts...)
-	s := NewServer(opts...)
-	ready := make(chan struct{})
-	s.onListen = func() { close(ready) }
-	listenErr := make(chan error, 1)
-	go func() { listenErr <- s.ListenUDP(port) }()
-	t.Cleanup(func() { s.Close() })
 
-	select {
-	case <-ready:
-	case err := <-listenErr:
-		t.Fatalf("server failed to listen: %v", err)
-	case <-time.After(3 * time.Second):
-		t.Fatal("server did not start listening")
+	// freeUDPPort releases the port before the server binds it, so another
+	// test (or a test UA) can race us to it. Retry with a fresh port.
+	for attempt := 0; attempt < 5; attempt++ {
+		port := freeUDPPort(t)
+		s := NewServer(opts...)
+		ready := make(chan struct{})
+		s.onListen = func() { close(ready) }
+		listenErr := make(chan error, 1)
+		go func() { listenErr <- s.ListenUDP(port) }()
+
+		select {
+		case <-ready:
+			t.Cleanup(func() { s.Close() })
+			return s, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+		case err := <-listenErr:
+			if attempt == 4 {
+				t.Fatalf("server failed to listen: %v", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("server did not start listening")
+		}
 	}
-
-	return s, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+	t.Fatal("server did not start listening")
+	return nil, nil
 }
 
 func ringGroupDialplan(t *testing.T, line string) *dialplan.DialPlan {

@@ -99,7 +99,7 @@ Issue links point at the [PiR@ issue tracker](https://pira.hu) (`https://pira.hu
 - ✅ SIP bridge media interworking — meetings route to the bridge SIP peer (`meeting_bridge_peer`) with the RTP relay, SDP rewriting, codec matching and recording — [GOBELISK-52](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-52)
 - 🟡 RTP bridging to SFU peers — the SIP bridge peer leg works (`meeting_bridge_peer`), with G.711 transcoding; Opus support and latency measurements still open — [GOBELISK-53](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-53)
 - ❌ Admission policy (auto-admit vs waiting room) — [GOBELISK-54](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-54)
-- ❌ End-to-end dial-in tests — [GOBELISK-55](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-55)
+- 🟡 End-to-end dial-in tests — meeting→bridge peer calls covered end to end (answer, reject, cancel, codec mismatch, RTP, CDR, recording); the IVR PIN flow is not wired to a terminating UAS yet — [GOBELISK-55](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-55)
 
 ## System and admin
 

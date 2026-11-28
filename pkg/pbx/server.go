@@ -71,7 +71,11 @@ type Server struct {
 	ringState *ringgroup.State
 
 	// cdrExporter persists call detail records when configured (GOBELISK-49).
+	// cdrMu guards the exporter and cdrClosed: a call ending while the server
+	// shuts down must not race the exporter close.
+	cdrMu       sync.Mutex
 	cdrExporter cdr.Exporter
+	cdrClosed   bool
 
 	// configuration and RPC
 	cfg        *config.Config
@@ -172,6 +176,12 @@ type Call struct {
 	// Answered is true once the callee accepted the call (2xx). It marks the
 	// callee extension as busy for call-waiting purposes.
 	Answered bool
+	// Canceled records that the caller cancelled before an answer, for CDR
+	// status (GOBELISK-49).
+	Canceled bool
+	// removed guards one-time call teardown and CDR export when several paths
+	// end the call concurrently (BYE, CANCEL, failure, shutdown).
+	removed bool
 	// Virtual calls are answered by the PBX itself (park slots): ACKs and
 	// in-dialog requests never leave the server (GOBELISK-12).
 	Virtual bool
@@ -262,6 +272,9 @@ func (c *Call) branchesSnapshot() []*ringBranch {
 func (c *Call) canceled() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.Canceled {
+		return true
+	}
 	if c.cancelCh == nil {
 		return false
 	}
@@ -277,6 +290,7 @@ func (c *Call) canceled() bool {
 func (c *Call) cancel() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.Canceled = true
 	if c.cancelCh != nil {
 		select {
 		case <-c.cancelCh:
@@ -442,14 +456,16 @@ func (s *Server) Close() error {
 	s.calls = make(map[string]*Call)
 	s.callMu.Unlock()
 	for _, c := range calls {
-		c.closeMediaRelay()
-		s.exportCDR(c)
+		s.finishCall(c)
 	}
-	if s.cdrExporter != nil {
+	s.cdrMu.Lock()
+	if s.cdrExporter != nil && !s.cdrClosed {
+		s.cdrClosed = true
 		if err := s.cdrExporter.Close(); err != nil {
 			s.log.Warn().Err(err).Msg("cannot close CDR exporter")
 		}
 	}
+	s.cdrMu.Unlock()
 	if s.conn != nil {
 		return s.conn.Close()
 	}
@@ -1353,6 +1369,7 @@ routing:
 				CallerTag:     tagOf(fromHeader),
 				CallerContact: getHeader(req, "Contact"),
 				calleeFrom:    calleeFrom,
+				cancelCh:      make(chan struct{}),
 				From:          fromHeader,
 				To:            dialed,
 				Trunk:         trunkName,
@@ -1500,6 +1517,13 @@ routing:
 				dialed = res.fwd.NoAnswer
 				hops++
 				continue routing
+			case <-call.cancelCh:
+				// The caller cancelled: answer the INVITE with 487 and stop
+				// waiting (GOBELISK-49 status / handler cleanup).
+				m.respond(buildResponse(req, 487, "Request Terminated", nil, ""))
+				s.removePending(branch)
+				s.removeCall(callID)
+				return
 			case <-legTimer:
 				m.respond(buildResponse(req, 408, "Request Timeout", nil, ""))
 				s.removeCall(callID)
@@ -1898,9 +1922,9 @@ func (s *Server) handleCancel(m sipMsg) {
 		msg := buildRequest("CANCEL", uri, req, hdrs, "")
 		s.sendRaw(call.CalleeAddr, msg)
 
-		// send 487 to caller for original invite
-		// reuse req? Build from a synthetic? We'll send Request Terminated
-		// Need original INVITE CSeq; use req CSeq but method INVITE? Simpler skip.
+		// Mark the call cancelled so the CDR shows the caller's intent, not a
+		// timeout (GOBELISK-49).
+		call.cancel()
 		s.removeCall(callID)
 	}
 }
@@ -1998,16 +2022,36 @@ func (s *Server) ringTimeout() time.Duration {
 	return 20 * time.Second
 }
 
+// finishCall tears down a call exactly once: the media path and the CDR.
+func (s *Server) finishCall(c *Call) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.removed {
+		c.mu.Unlock()
+		return
+	}
+	c.removed = true
+	c.mu.Unlock()
+
+	c.closeMediaRelay()
+	s.exportCDR(c)
+
+	// Only the goroutine that finished the call removes it, and only after
+	// the CDR is written: seeing the call gone means its record exists.
+	s.callMu.Lock()
+	if s.calls[c.CallID] == c {
+		delete(s.calls, c.CallID)
+	}
+	s.callMu.Unlock()
+}
+
 func (s *Server) removeCall(id string) {
 	s.callMu.Lock()
 	call := s.calls[id]
-	delete(s.calls, id)
 	s.callMu.Unlock()
-	if call != nil {
-		// Tear the media path down with the call (GOBELISK-52).
-		call.closeMediaRelay()
-		s.exportCDR(call)
-	}
+	s.finishCall(call)
 }
 
 func (s *Server) sendRaw(addr *net.UDPAddr, msg string) {

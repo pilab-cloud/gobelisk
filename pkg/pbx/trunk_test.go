@@ -11,7 +11,7 @@ import (
 
 	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 	"github.com/devopshaven/gobelisk/pkg/config"
-	"github.com/rs/zerolog"
+	"github.com/devopshaven/gobelisk/pkg/dialplan"
 )
 
 // ---- harness ----
@@ -20,19 +20,8 @@ import (
 // server handle so the tests can inspect trunk status.
 func startTrunkServer(t *testing.T, cfg *config.Config) (*Server, *net.UDPAddr) {
 	t.Helper()
-	port := freeUDPPort(t)
-	s := NewServer(WithConfig(cfg), WithLogger(zerolog.Nop()))
-	ready := make(chan struct{})
-	s.onListen = func() { close(ready) }
-	go func() { _ = s.ListenUDP(port) }()
-	t.Cleanup(func() { _ = s.Close() })
-
-	select {
-	case <-ready:
-	case <-time.After(3 * time.Second):
-		t.Fatal("server did not start listening")
-	}
-	return s, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+	// Reuse the harness that retries a lost port and reports bind errors.
+	return startServerWith(t, cfg, dialplan.New())
 }
 
 // startRegistrar runs a fake SIP provider: handler returns the response to

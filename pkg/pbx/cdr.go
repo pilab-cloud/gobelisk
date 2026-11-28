@@ -11,7 +11,14 @@ import (
 // never answered. Ring and billable durations are only set when there was an
 // answer.
 func (s *Server) exportCDR(c *Call) {
-	if c == nil || s.cdrExporter == nil {
+	if c == nil {
+		return
+	}
+	s.cdrMu.Lock()
+	defer s.cdrMu.Unlock()
+	if s.cdrExporter == nil || s.cdrClosed {
+		// The server is shutting down; a late record is dropped rather than
+		// racing the exporter close.
 		return
 	}
 	end := time.Now()

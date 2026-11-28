@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Meeting routing to a SIP bridge peer (`meeting_bridge_peer`): a dialed
   meeting becomes `sip:<meeting>@<peer>` with relayed, codec-matched audio
   (GOBELISK-52 / GOBELISK-53).
+- End-to-end dial-in tests: meeting calls through the bridge peer for
+  answer, reject, cancel and codec-mismatch paths, asserting RTP, CDR and
+  recording (GOBELISK-55).
+- Shutdown now waits briefly for in-flight request handlers, and a caller
+  CANCEL answers the pending INVITE with 487 and stops the handler instead
+  of leaving it waiting (CDR status is `canceled`).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection
