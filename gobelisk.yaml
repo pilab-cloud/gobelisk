@@ -138,6 +138,12 @@ security:
   extension_networks: {}
   trunk_networks: {}
 
+# Call detail records (GOBELISK-49). "noop" discards them; "csv" and "xml"
+# append the record of every finished call to `path`.
+cdr:
+  exporter: noop
+  path: ""
+
 # Pluggable speech-to-text / text-to-speech engine (optional).
 # The core build ships a no-op engine. AI implementations register themselves
 # with speech.Register and are selected here by name. Example for the

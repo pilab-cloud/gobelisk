@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `recording.dir`) (GOBELISK-48).
 - Source ACLs for REGISTER and INVITE, globally, per extension and per trunk,
   validated when the config loads (`security` section) (GOBELISK-62).
+- CDR persistence wired into the call lifecycle: answered/no-answer status,
+  direction, trunk, ring and billable durations, exported to CSV/XML
+  (`cdr.exporter`, `cdr.path`) (GOBELISK-49).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection

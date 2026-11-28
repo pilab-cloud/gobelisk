@@ -27,6 +27,7 @@ import (
 	"os/signal"
 	"path"
 
+	"github.com/devopshaven/gobelisk/pkg/cdr"
 	"github.com/devopshaven/gobelisk/pkg/config"
 	"github.com/devopshaven/gobelisk/pkg/dialplan"
 	"github.com/devopshaven/gobelisk/pkg/ivr"
@@ -93,6 +94,11 @@ func StartServer(cmd *cobra.Command, args []string) {
 		}
 	}
 
+	cdrExporter, err := cdr.Open(cfg.CDR)
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to open CDR exporter")
+	}
+
 	server := pbx.NewServer(
 		pbx.WithLogger(log),
 		pbx.WithAuthenticator(authenticator),
@@ -103,6 +109,7 @@ func StartServer(cmd *cobra.Command, args []string) {
 		pbx.WithConfigPath(cfgFile),
 		pbx.WithRPCPort(cfg.Server.GRPCPort),
 		pbx.WithSpeechEngine(speechEngine),
+		pbx.WithCDRExporter(cdrExporter),
 	)
 	server.Start()
 

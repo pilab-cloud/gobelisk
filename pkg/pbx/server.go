@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/reflection"
 
+	"github.com/devopshaven/gobelisk/pkg/cdr"
 	"github.com/devopshaven/gobelisk/pkg/config"
 	"github.com/devopshaven/gobelisk/pkg/dialplan"
 	"github.com/devopshaven/gobelisk/pkg/ivr"
@@ -68,6 +69,9 @@ type Server struct {
 
 	// ringState tracks round-robin / least-recent scheduling for ring groups.
 	ringState *ringgroup.State
+
+	// cdrExporter persists call detail records when configured (GOBELISK-49).
+	cdrExporter cdr.Exporter
 
 	// configuration and RPC
 	cfg        *config.Config
@@ -146,6 +150,15 @@ type Call struct {
 	CalleeAddr *net.UDPAddr
 	MeetingID  string
 	SessionID  string
+
+	// CDR facts (GOBELISK-49): filled at setup and answer time so the record
+	// can be exported when the call ends.
+	From       string
+	To         string
+	Trunk      string
+	Inbound    bool
+	StartTime  time.Time
+	AnswerTime time.Time
 
 	// Dialog identity (GOBELISK-10): tags and Contacts let in-dialog
 	// requests be matched to the leg that sent them, not just to the Call-ID.
@@ -337,6 +350,13 @@ func WithRPCPort(p int) ServerOpts {
 	}
 }
 
+// WithCDRExporter sets where call detail records are written (GOBELISK-49).
+func WithCDRExporter(e cdr.Exporter) ServerOpts {
+	return func(s *Server) {
+		s.cdrExporter = e
+	}
+}
+
 // WithConfigPath sets the config file path for reload.
 func WithConfigPath(p string) ServerOpts {
 	return func(s *Server) {
@@ -389,6 +409,9 @@ func NewServer(opts ...ServerOpts) *Server {
 	if s.speech == nil {
 		s.speech = speech.Noop{}
 	}
+	if s.cdrExporter == nil {
+		s.cdrExporter = cdr.Noop{}
+	}
 	s.seedDND()
 	s.syncTrunks()
 	if s.rpcPort == 0 {
@@ -419,6 +442,12 @@ func (s *Server) Close() error {
 	s.callMu.Unlock()
 	for _, c := range calls {
 		c.closeMediaRelay()
+		s.exportCDR(c)
+	}
+	if s.cdrExporter != nil {
+		if err := s.cdrExporter.Close(); err != nil {
+			s.log.Warn().Err(err).Msg("cannot close CDR exporter")
+		}
 	}
 	if s.conn != nil {
 		return s.conn.Close()
@@ -1237,9 +1266,11 @@ func (s *Server) handleInvite(m sipMsg) {
 	// by DID instead of the dialed number itself. The matched route may
 	// also rewrite the caller ID the destination sees (GOBELISK-23).
 	inboundFrom := ""
+	inbound := false
 	if dest, route, ok := s.inboundDestination(m, dialed); ok {
 		dialed = dest
 		inboundFrom = inboundCIDFrom(getHeader(req, "From"), route)
+		inbound = true
 	}
 
 	fromHeader := getHeader(req, "From")
@@ -1296,6 +1327,11 @@ routing:
 
 		// The first attempt creates the call; a no-answer forward retargets
 		// the existing record so the caller's dialog stays intact.
+		trunkName := ""
+		if res.trunk != nil {
+			trunkName = res.trunk.cfg.Name
+		}
+
 		call := s.getCall(callID)
 		if call == nil {
 			call = &Call{
@@ -1307,6 +1343,11 @@ routing:
 				CallerTag:     tagOf(fromHeader),
 				CallerContact: getHeader(req, "Contact"),
 				calleeFrom:    calleeFrom,
+				From:          fromHeader,
+				To:            dialed,
+				Trunk:         trunkName,
+				Inbound:       inbound,
+				StartTime:     time.Now(),
 			}
 			s.callMu.Lock()
 			s.calls[callID] = call
@@ -1315,6 +1356,8 @@ routing:
 			call.CalleeExt = res.calleeExt
 			call.CalleeAddr = addr
 			call.calleeFrom = calleeFrom
+			call.Trunk = trunkName
+			call.To = dialed
 		}
 
 		// Media relay (GOBELISK-52): with media.relay on, the callee's SDP
@@ -1708,6 +1751,9 @@ func (s *Server) bridgeRingWinner(call *Call, winner *ringBranch) {
 	call.CalleeExt = winner.Ext
 	call.CalleeAddr = winner.Addr
 	call.Answered = true
+	if call.AnswerTime.IsZero() {
+		call.AnswerTime = time.Now()
+	}
 }
 
 func (s *Server) handleAck(m sipMsg) {
@@ -1922,6 +1968,9 @@ func (s *Server) markAnswered(call *Call) {
 	s.callMu.Lock()
 	defer s.callMu.Unlock()
 	call.Answered = true
+	if call.AnswerTime.IsZero() {
+		call.AnswerTime = time.Now()
+	}
 }
 
 // callWaitingEnabled reports whether ext accepts a second call.
@@ -1945,6 +1994,7 @@ func (s *Server) removeCall(id string) {
 	if call != nil {
 		// Tear the media path down with the call (GOBELISK-52).
 		call.closeMediaRelay()
+		s.exportCDR(call)
 	}
 }
 

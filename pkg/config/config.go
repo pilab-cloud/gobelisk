@@ -262,6 +262,17 @@ type Config struct {
 	Recording RecordingConfig `yaml:"recording"`
 	// Security holds source ACLs (GOBELISK-62).
 	Security SecurityConfig `yaml:"security"`
+	// CDR configures call detail record persistence (GOBELISK-49).
+	CDR CDRConfig `yaml:"cdr"`
+}
+
+// CDRConfig selects where call detail records go. The default (noop) discards
+// them; csv and xml append to a file; sql needs an injected database handle.
+type CDRConfig struct {
+	// Exporter is "noop" (default), "csv" or "xml".
+	Exporter string `yaml:"exporter"`
+	// Path is the output file for csv/xml exporters.
+	Path string `yaml:"path"`
 }
 
 // SecurityConfig restricts which sources may register or call. Every list is

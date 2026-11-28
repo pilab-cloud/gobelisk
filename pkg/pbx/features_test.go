@@ -164,12 +164,21 @@ func freeUDPPort(t *testing.T) int {
 
 func startServer(t *testing.T, cfg *config.Config, dp *dialplan.DialPlan) *net.UDPAddr {
 	t.Helper()
+	_, addr := startServerWith(t, cfg, dp)
+	return addr
+}
+
+// startServerWith is startServer but also returns the server, for tests that
+// need to close it or inspect it.
+func startServerWith(t *testing.T, cfg *config.Config, dp *dialplan.DialPlan, opts ...ServerOpts) (*Server, *net.UDPAddr) {
+	t.Helper()
 	port := freeUDPPort(t)
-	s := NewServer(
+	opts = append([]ServerOpts{
 		WithConfig(cfg),
 		WithDialPlan(dp),
 		WithLogger(zerolog.Nop()),
-	)
+	}, opts...)
+	s := NewServer(opts...)
 	ready := make(chan struct{})
 	s.onListen = func() { close(ready) }
 	go func() { _ = s.ListenUDP(port) }()
@@ -181,7 +190,7 @@ func startServer(t *testing.T, cfg *config.Config, dp *dialplan.DialPlan) *net.U
 		t.Fatal("server did not start listening")
 	}
 
-	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
+	return s, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
 }
 
 func ringGroupDialplan(t *testing.T, line string) *dialplan.DialPlan {
