@@ -161,6 +161,11 @@ func (s *Server) relayPending(tx *pendingTx, resp *sip.RawMessage) {
 			if ep, ok := media.AudioEndpoint(body); ok {
 				tx.call.seedMediaPeer(otherLeg(tx.leg), ep)
 			}
+			if tx.method == "INVITE" && tx.notify != nil {
+				// Initial answer: pin down the codec each direction uses
+				// (GOBELISK-53).
+				s.configureMediaCodecs(tx.call, body)
+			}
 			body = s.rewriteMediaForLeg(tx.call, tx.leg, body)
 		}
 		tx.lastRespBody = body

@@ -164,6 +164,75 @@ func isAudio(mediaName string) bool {
 	return strings.HasPrefix(strings.ToLower(mediaName), "audio ")
 }
 
+// AudioFormatList returns the payload types of the first audio stream, in
+// preference order, with rtpmap codec names resolved. Payload types without a
+// usable rtpmap are reported with an empty Codec.
+func AudioFormatList(body string) []Format {
+	desc, err := sdp.UnmarshalSDP(strings.ReplaceAll(body, "\r\n", "\n"))
+	if err != nil {
+		return nil
+	}
+	for _, md := range desc.MediaDescriptions {
+		if !isAudio(md.MediaName) {
+			continue
+		}
+		names := make(map[uint8]Codec)
+		for _, a := range md.Attributes {
+			value := strings.TrimSpace(a)
+			if !strings.HasPrefix(value, "rtpmap:") {
+				continue
+			}
+			value = strings.TrimPrefix(value, "rtpmap:")
+			fields := strings.Fields(value)
+			if len(fields) < 2 {
+				continue
+			}
+			pt, err := strconv.ParseUint(fields[0], 10, 8)
+			if err != nil {
+				continue
+			}
+			name := strings.ToUpper(strings.SplitN(fields[1], "/", 2)[0])
+			names[uint8(pt)] = Codec(name)
+		}
+		fields := strings.Fields(md.MediaName)
+		var out []Format
+		for _, f := range fields[3:] {
+			pt, err := strconv.ParseUint(f, 10, 8)
+			if err != nil {
+				continue
+			}
+			codec, ok := names[uint8(pt)]
+			if !ok {
+				codec = staticCodec(uint8(pt))
+			}
+			out = append(out, Format{PayloadType: uint8(pt), Codec: codec})
+		}
+		return out
+	}
+	return nil
+}
+
+// PreferredAudio is the first audio payload type of the stream: the codec a
+// well-behaved endpoint uses for both directions.
+func PreferredAudio(body string) (Format, bool) {
+	list := AudioFormatList(body)
+	if len(list) == 0 {
+		return Format{}, false
+	}
+	return list[0], true
+}
+
+// staticCodec maps the RTP/AVP static payload types Gobelisk understands.
+func staticCodec(pt uint8) Codec {
+	switch pt {
+	case 0:
+		return CodecPCMU
+	case 8:
+		return CodecPCMA
+	}
+	return ""
+}
+
 // withPort replaces the port of an "m=<type> <port> ..." line.
 func withPort(mediaName string, port int) (string, error) {
 	fields := strings.Fields(mediaName)

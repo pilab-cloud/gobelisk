@@ -1,6 +1,7 @@
 package pbx
 
 import (
+	"encoding/binary"
 	"fmt"
 	"net"
 	"strings"
@@ -132,4 +133,75 @@ func bodyOf(msg string) string {
 		return msg[i+4:]
 	}
 	return ""
+}
+
+// TestMediaRelayTranscodesCallerCodec covers GOBELISK-53: when the callee
+// answers with a different G.711 codec than the caller keeps sending, the
+// relay transcodes instead of passing a codec the far end cannot decode.
+func TestMediaRelayTranscodesCallerCodec(t *testing.T) {
+	cfg := config.Default()
+	cfg.Media.Relay = true
+	cfg.Media.BindIP = "127.0.0.1"
+	cfg.Media.PublicIP = "127.0.0.1"
+
+	dp := dialplan.New()
+	if err := dialplan.ApplyConfig(dp, ivr.NewManager(), ""); err != nil {
+		t.Fatalf("ApplyConfig: %v", err)
+	}
+	server := startServer(t, cfg, dp)
+
+	ua102 := newTestUA(t)
+	ua102.register("102", server)
+	caller := newTestUA(t)
+	calleeRTP := newTestUA(t)
+
+	caller.send(inviteWithSDP("transcode-call", "100", "102", caller.addr, server, sdpBody("10.0.0.5", 4000)), server)
+	caller.expect("100 Trying", 2*time.Second)
+	inv := ua102.expect("INVITE", 2*time.Second)
+
+	// The callee only speaks PCMA (payload type 8).
+	answer := fmt.Sprintf("v=0\r\nc=IN IP4 %s\r\nm=audio %d RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\n",
+		calleeRTP.addr.IP.String(), calleeRTP.addr.Port)
+	ua102.send(respondWithSDP(inv, 200, "102", ua102, answer), server)
+	ok200 := caller.expect("SIP/2.0 200", 2*time.Second)
+
+	callerRelay, ok := media.AudioEndpoint(bodyOf(ok200))
+	if !ok {
+		t.Fatalf("no relay SDP for caller:\n%s", ok200)
+	}
+	calleeRelay, ok := media.AudioEndpoint(bodyOf(inv))
+	if !ok {
+		t.Fatalf("no relay SDP for callee:\n%s", inv)
+	}
+
+	// The caller keeps sending PCMU (its first offered codec).
+	callerRTP := newTestUA(t)
+	payload := []byte{0xff, 0x7f, 0x00}
+	callerRTP.send(string(rtpPacket(0, payload)), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: callerRelay.Port})
+	got := calleeRTP.recv(time.Second)
+	if got == "" {
+		t.Fatal("callee received nothing")
+	}
+	p, ok := media.ParseRTP([]byte(got))
+	if !ok {
+		t.Fatal("callee packet is not RTP")
+	}
+	if p.PayloadType != 8 {
+		t.Errorf("payload type = %d, want 8", p.PayloadType)
+	}
+	want, _ := media.Transcode(media.CodecPCMU, media.CodecPCMA, payload)
+	if string(p.Payload) != string(want) {
+		t.Errorf("payload = %v, want %v", p.Payload, want)
+	}
+	_ = calleeRelay
+}
+
+func rtpPacket(pt uint8, payload []byte) []byte {
+	h := make([]byte, 12)
+	h[0] = 0x80
+	h[1] = pt
+	binary.BigEndian.PutUint16(h[2:], 1)
+	binary.BigEndian.PutUint32(h[4:], 160)
+	binary.BigEndian.PutUint32(h[8:], 0x11223344)
+	return append(h, payload...)
 }

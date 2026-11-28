@@ -97,7 +97,7 @@ Issue links point at the [PiR@ issue tracker](https://pira.hu) (`https://pira.hu
 - ✅ ResolveCallableMeeting client
 - ✅ IVR PIN → meeting resolution
 - 🟡 SIP bridge media interworking — RTP relay, SDP rewriting and payload negotiation in `pkg/media`; codec transcoding and the SFU dial-in wiring still open — [GOBELISK-52](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-52)
-- ❌ RTP bridging to SFU peers — [GOBELISK-53](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-53)
+- 🟡 RTP bridging to SFU peers — G.711 transcoding, RTP payload mapping and per-leg codec selection in `pkg/media`; the SFU peer leg is still missing — [GOBELISK-53](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-53)
 - ❌ Admission policy (auto-admit vs waiting room) — [GOBELISK-54](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-54)
 - ❌ End-to-end dial-in tests — [GOBELISK-55](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-55)
 

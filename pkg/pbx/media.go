@@ -20,6 +20,28 @@ func (c *Call) setMediaRelay(r *media.Relay, host string) {
 	c.mediaPortB = r.PortB()
 }
 
+// setMediaOffer remembers the caller's SDP so the codec used in each
+// direction can be derived when the answer arrives.
+func (c *Call) setMediaOffer(offer string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mediaOffer = offer
+}
+
+// mediaOfferSnapshot returns the caller's SDP.
+func (c *Call) mediaOfferSnapshot() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mediaOffer
+}
+
+// mediaRelayPtr returns the call's relay, for codec configuration.
+func (c *Call) mediaRelayPtr() *media.Relay {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.mediaRelay
+}
+
 // mediaInfo returns the relay address and ports. ok is false when the call
 // has no relay.
 func (c *Call) mediaInfo() (host string, portA, portB int, ok bool) {
@@ -101,6 +123,7 @@ func (s *Server) startMediaRelay(call *Call, callerSDP string) string {
 	}
 	relay.Start()
 	call.setMediaRelay(relay, s.mediaAdvertiseIP())
+	call.setMediaOffer(callerSDP)
 
 	if peer, ok := media.AudioEndpoint(callerSDP); ok {
 		call.seedMediaPeer("caller", peer)
@@ -117,6 +140,33 @@ func (s *Server) startMediaRelay(call *Call, callerSDP string) string {
 		Int("calleePort", relay.PortB()).
 		Msg("media relay allocated")
 	return out
+}
+
+// configureMediaCodecs derives the per-direction codec mapping from the
+// caller's offer and the callee's answer (GOBELISK-53). A phone that keeps
+// sending its offered codec even though the answer selected another one is
+// transcoded by the relay instead of producing silence at the far end.
+func (s *Server) configureMediaCodecs(call *Call, answer string) {
+	if call == nil || answer == "" {
+		return
+	}
+	relay := call.mediaRelayPtr()
+	if relay == nil {
+		return
+	}
+	aIn, okA := media.PreferredAudio(call.mediaOfferSnapshot())
+	bFormat, okB := media.PreferredAudio(answer)
+	if !okA || !okB {
+		return
+	}
+	// The answer's format is what the callee sends and what the caller
+	// expects to receive; the caller's offer is what it is likely to send.
+	relay.SetCodecs(aIn, bFormat, bFormat, bFormat)
+	s.log.Info().
+		Str("callID", call.CallID).
+		Str("callerCodec", string(aIn.Codec)).
+		Str("answerCodec", string(bFormat.Codec)).
+		Msg("media codecs configured")
 }
 
 // rewriteMediaForLeg rewrites an SDP body so the given leg's peer sends media

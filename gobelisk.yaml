@@ -111,10 +111,12 @@ inbound_routes: []
 #   ringgroup overflow strategy random -> 200 201 202
 #   route 700 -> timecondition business-hours
 
-# Media path (GOBELISK-52). With relay on, the server rewrites each leg's
-# SDP to point at a relay socket and forwards RTP both ways, so a SIP caller
-# can be bridged to an SFU peer it cannot reach directly. public_ip is what
-# peers are told to send RTP to when the server is behind NAT.
+# Media path (GOBELISK-52 / GOBELISK-53). With relay on, the server rewrites
+# each leg's SDP to point at a relay socket and forwards RTP both ways, so a
+# SIP caller can be bridged to an SFU peer it cannot reach directly. When the
+# two legs settle on different G.711 codecs (PCMU/PCMA) the relay transcodes;
+# public_ip is what peers are told to send RTP to when the server is behind
+# NAT.
 media:
   relay: false
   bind_ip: ""

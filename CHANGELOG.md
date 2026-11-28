@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pkg/media`: RTP relay with SDP rewriting and audio payload negotiation,
   wired behind `media.relay` so both call legs send media through the server
   (GOBELISK-52).
+- RTP parsing and payload-type mapping, G.711 µ-law/A-law transcoding, and
+  per-direction codec selection derived from the offer/answer (GOBELISK-53).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection

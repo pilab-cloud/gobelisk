@@ -185,6 +185,7 @@ type Call struct {
 	mediaHost  string
 	mediaPortA int
 	mediaPortB int
+	mediaOffer string // caller SDP, kept for codec selection
 }
 
 // holdOffer is a hold/resume SDP offer that has been forwarded but not yet
