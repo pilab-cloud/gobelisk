@@ -34,6 +34,7 @@ import (
 	"github.com/devopshaven/gobelisk/pkg/ivr"
 	"gopkg.in/yaml.v3"
 
+	"github.com/devopshaven/gobelisk/pkg/media"
 	"github.com/devopshaven/gobelisk/pkg/meeting"
 	"github.com/devopshaven/gobelisk/pkg/ringgroup"
 	"github.com/devopshaven/gobelisk/pkg/rooms"
@@ -177,6 +178,13 @@ type Call struct {
 	// currently holds the call (GOBELISK-10).
 	holdOffer *holdOffer
 	heldBy    string
+
+	// mediaRelay is the RTP path when media.relay is on (GOBELISK-52): the
+	// SDP of both legs points at it, and it forwards packets both ways.
+	mediaRelay *media.Relay
+	mediaHost  string
+	mediaPortA int
+	mediaPortB int
 }
 
 // holdOffer is a hold/resume SDP offer that has been forwarded but not yet
@@ -397,6 +405,17 @@ func (s *Server) Close() error {
 	select {
 	case s.doneCh <- struct{}{}:
 	default:
+	}
+	// Drop every call's media path so no relay outlives the server.
+	s.callMu.Lock()
+	calls := make([]*Call, 0, len(s.calls))
+	for _, c := range s.calls {
+		calls = append(calls, c)
+	}
+	s.calls = make(map[string]*Call)
+	s.callMu.Unlock()
+	for _, c := range calls {
+		c.closeMediaRelay()
 	}
 	if s.conn != nil {
 		return s.conn.Close()
@@ -1169,7 +1188,7 @@ func (s *Server) handleInvite(m sipMsg) {
 		key := pendingKey(callID, "caller", cseqNumber(req), "INVITE")
 		if tx := s.lookupPendingKey(key); tx != nil {
 			if tx.relayable(tx.lastResp) {
-				m.respond(s.relayedResponse(tx.lastResp, tx.orig))
+				m.respond(buildResponseFromRawBody(tx.lastResp, tx.orig, s.serverContact(), tx.lastRespBody))
 			} else {
 				m.respond(buildResponse(req, 100, "Trying", nil, ""))
 			}
@@ -1283,6 +1302,11 @@ routing:
 			call.calleeFrom = calleeFrom
 		}
 
+		// Media relay (GOBELISK-52): with media.relay on, the callee's SDP
+		// points at the relay instead of the caller so RTP can be bridged
+		// (for example to an SFU peer that cannot reach the caller).
+		calleeBody := s.startMediaRelay(call, req.Body)
+
 		extraHeaders := map[string]string{
 			"Contact": s.serverContact(),
 		}
@@ -1317,11 +1341,12 @@ routing:
 			if auth != "" {
 				hdrs["Authorization"] = auth
 			}
-			inviteMsg := buildRequest("INVITE", reqURI, req, hdrs, req.Body)
+			inviteMsg := buildRequest("INVITE", reqURI, req, hdrs, calleeBody)
 			s.registerPending(branch, &pendingTx{
 				key:             key,
 				call:            call,
 				leg:             "caller",
+				method:          "INVITE",
 				orig:            req,
 				respond:         m.respond,
 				notify:          notify,
@@ -1496,7 +1521,7 @@ func (s *Server) handleRingGroupInvite(m sipMsg, name, calleeFrom string) {
 	var winner *ringBranch
 	var winnerResp *sip.RawMessage
 	switch group.Strategy {
-	case dialplan.StrategyRoundRobin, dialplan.StrategyLeastRecent:
+	case dialplan.StrategyRoundRobin, dialplan.StrategyLeastRecent, dialplan.StrategyRandom:
 		winner, winnerResp = s.ringSequential(m, call, ordered)
 	default:
 		winner, winnerResp = s.ringSimultaneous(m, call, ordered)
@@ -1899,8 +1924,13 @@ func (s *Server) ringTimeout() time.Duration {
 
 func (s *Server) removeCall(id string) {
 	s.callMu.Lock()
-	defer s.callMu.Unlock()
+	call := s.calls[id]
 	delete(s.calls, id)
+	s.callMu.Unlock()
+	if call != nil {
+		// Tear the media path down with the call (GOBELISK-52).
+		call.closeMediaRelay()
+	}
 }
 
 func (s *Server) sendRaw(addr *net.UDPAddr, msg string) {
@@ -2043,9 +2073,14 @@ func buildResponse(req *sip.RawMessage, code int, reason string, extra map[strin
 // path from req. contactOverride, when non-empty and resp is a 2xx, replaces
 // the Contact so both dialog legs keep addressing this server (GOBELISK-10).
 func buildResponseFromRaw(resp *sip.RawMessage, req *sip.RawMessage, contactOverride string) string {
+	return buildResponseFromRawBody(resp, req, contactOverride, resp.Body)
+}
+
+// buildResponseFromRawBody is buildResponseFromRaw with a replacement body,
+// used when the media relay rewrites SDP on the way back (GOBELISK-52).
+func buildResponseFromRawBody(resp *sip.RawMessage, req *sip.RawMessage, contactOverride, body string) string {
 	code := resp.StatusCode
 	reason := resp.StatusDesc
-	body := resp.Body
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "SIP/2.0 %d %s\r\n", code, reason)

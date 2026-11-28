@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/devopshaven/gobelisk/pkg/media"
 	"github.com/devopshaven/gobelisk/pkg/sip"
 )
 
@@ -22,6 +23,9 @@ type pendingTx struct {
 
 	call *Call
 	leg  string // "caller" or "callee": who sent us the request
+	// method is the forwarded request method; INVITE responses carry SDP
+	// that the media relay must rewrite.
+	method string
 
 	orig    *sip.RawMessage
 	respond func(string) // relays a response to the originating leg
@@ -33,7 +37,10 @@ type pendingTx struct {
 	absorbChallenge bool
 
 	lastResp *sip.RawMessage
-	touched  time.Time
+	// lastRespBody is lastResp's body after media rewriting, kept so a
+	// retransmission replays exactly what the originator already saw.
+	lastRespBody string
+	touched      time.Time
 }
 
 // relayable reports whether a stored response may be replayed to the
@@ -147,7 +154,17 @@ func (s *Server) relayPending(tx *pendingTx, resp *sip.RawMessage) {
 	// got our own 100 Trying. Digest challenges on trunk legs are ours to
 	// retry, not the caller's to see (GOBELISK-21).
 	if resp.StatusCode >= 180 && tx.relayable(resp) {
-		tx.respond(s.relayedResponse(resp, tx.orig))
+		body := resp.Body
+		if tx.method == "INVITE" && resp.StatusCode < 300 && tx.call != nil {
+			// The answer's SDP (and any re-INVITE offer) must point the
+			// sender at the relay port that leg owns (GOBELISK-52).
+			if ep, ok := media.AudioEndpoint(body); ok {
+				tx.call.seedMediaPeer(otherLeg(tx.leg), ep)
+			}
+			body = s.rewriteMediaForLeg(tx.call, tx.leg, body)
+		}
+		tx.lastRespBody = body
+		tx.respond(buildResponseFromRawBody(resp, tx.orig, s.serverContact(), body))
 	}
 	tx.lastResp = resp
 	tx.touched = time.Now()

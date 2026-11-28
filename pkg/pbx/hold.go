@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/devopshaven/gobelisk/pkg/media"
 	"github.com/devopshaven/gobelisk/pkg/sip"
 )
 
@@ -170,7 +171,7 @@ func (s *Server) forwardInDialog(m sipMsg, call *Call, method string) {
 	key := pendingKey(call.CallID, leg, cseqNumber(req), method)
 	if old := s.lookupPendingKey(key); old != nil {
 		if old.lastResp != nil {
-			m.respond(s.relayedResponse(old.lastResp, old.orig))
+			m.respond(buildResponseFromRawBody(old.lastResp, old.orig, s.serverContact(), old.lastRespBody))
 		} else {
 			m.respond(buildResponse(req, 100, "Trying", nil, ""))
 		}
@@ -183,6 +184,7 @@ func (s *Server) forwardInDialog(m sipMsg, call *Call, method string) {
 		key:     key,
 		call:    call,
 		leg:     leg,
+		method:  method,
 		orig:    req,
 		respond: m.respond,
 		branch:  branch,
@@ -192,13 +194,22 @@ func (s *Server) forwardInDialog(m sipMsg, call *Call, method string) {
 	if uri == "" {
 		uri = call.remoteTarget(otherLeg(leg))
 	}
+	body := req.Body
+	if method == "INVITE" && body != "" {
+		// A re-INVITE carries the sender's SDP: point the other leg at the
+		// relay port it owns (GOBELISK-52).
+		if ep, ok := media.AudioEndpoint(body); ok {
+			call.seedMediaPeer(leg, ep)
+		}
+		body = s.rewriteMediaForLeg(call, otherLeg(leg), body)
+	}
 	inviteMsg := buildRequest(method, uri, req, map[string]string{
 		"Via": "SIP/2.0/UDP " + s.host + ":" + strconv.Itoa(s.port) + ";branch=" + branch,
 		// In-dialog requests forwarded to the callee leg keep the caller
 		// ID that leg saw at dialog creation (GOBELISK-23); requests the
 		// other way carry their sender's own From unchanged.
 		"From": fromForLeg(call, leg),
-	}, req.Body)
+	}, body)
 
 	s.log.Info().
 		Str("callID", call.CallID).
