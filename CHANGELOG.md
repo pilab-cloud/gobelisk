@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (GOBELISK-52).
 - RTP parsing and payload-type mapping, G.711 µ-law/A-law transcoding, and
   per-direction codec selection derived from the offer/answer (GOBELISK-53).
+- `pkg/recording`: streaming mono WAV writers and a relay media tap, so
+  relayed calls can be recorded per direction (`recording.enabled`,
+  `recording.dir`) (GOBELISK-48).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection

@@ -4,6 +4,7 @@ import (
 	"net"
 
 	"github.com/devopshaven/gobelisk/pkg/media"
+	"github.com/devopshaven/gobelisk/pkg/recording"
 )
 
 // This file wires the RTP relay into call setup (GOBELISK-52). A relay is
@@ -76,11 +77,36 @@ func (c *Call) seedMediaPeer(leg string, addr *net.UDPAddr) {
 func (c *Call) closeMediaRelay() {
 	c.mu.Lock()
 	r := c.mediaRelay
+	rec := c.recorder
 	c.mediaRelay = nil
+	c.recorder = nil
 	c.mu.Unlock()
 	if r != nil {
 		_ = r.Close()
 	}
+	if rec != nil {
+		_ = rec.Close()
+	}
+}
+
+// startRecording attaches a recorder to the relay when recording is enabled
+// (GOBELISK-48).
+func (s *Server) startRecording(call *Call, relay *media.Relay) {
+	if s.cfg == nil || !s.cfg.Recording.Enabled {
+		return
+	}
+	rec, err := recording.New(s.cfg.Recording.Dir, call.CallID)
+	if err != nil {
+		s.log.Warn().Err(err).Str("callID", call.CallID).Msg("cannot start call recording")
+		return
+	}
+	relay.SetTap(rec)
+	c := call
+	c.mu.Lock()
+	c.recorder = rec
+	c.mu.Unlock()
+	a, b := rec.Paths()
+	s.log.Info().Str("callID", call.CallID).Str("a", a).Str("b", b).Msg("call recording started")
 }
 
 // mediaRelayEnabled reports whether SDP rewriting is configured.
@@ -124,6 +150,7 @@ func (s *Server) startMediaRelay(call *Call, callerSDP string) string {
 	relay.Start()
 	call.setMediaRelay(relay, s.mediaAdvertiseIP())
 	call.setMediaOffer(callerSDP)
+	s.startRecording(call, relay)
 
 	if peer, ok := media.AudioEndpoint(callerSDP); ok {
 		call.seedMediaPeer("caller", peer)

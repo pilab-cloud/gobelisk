@@ -86,7 +86,7 @@ Issue links point at the [PiR@ issue tracker](https://pira.hu) (`https://pira.hu
 
 ## Recording and analytics
 
-- ❌ Call recording (start/stop/store/playback) — [GOBELISK-48](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-48)
+- 🟡 Call recording — relayed direct calls write one WAV per direction (`recording.enabled`); feature-code start/stop and playback API still open — [GOBELISK-48](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-48)
 - ❌ CDR / call detail records — [GOBELISK-49](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-49)
 - ❌ Call reports and analytics — [GOBELISK-50](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-50)
 - ❌ Call monitoring / whisper / barge — [GOBELISK-51](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-51)

@@ -59,6 +59,8 @@ type Relay struct {
 	// types are aligned and G.711 is transcoded in flight (GOBELISK-53).
 	codecs    codecPlan
 	codecsSet bool
+	// tap observes forwarded audio (call recording, GOBELISK-48).
+	tap MediaTap
 
 	fromA, fromB   atomic.Uint64
 	bytesA, bytesB atomic.Uint64
@@ -146,6 +148,17 @@ func (r *Relay) pump(in, out *net.UDPConn, fromA bool) {
 			src, want := plan.aIn, plan.bOut
 			if !fromA {
 				src, want = plan.bIn, plan.aOut
+			}
+			if tap := r.mediaTap(); tap != nil {
+				if p, ok := ParseRTP(fwd); ok && p.PayloadType == src.PayloadType {
+					if samples, ok := decodePCM(src.Codec, p.Payload); ok {
+						leg := "a"
+						if !fromA {
+							leg = "b"
+						}
+						tap.Write(leg, samples)
+					}
+				}
 			}
 			fwd = r.mapPayload(fwd, src, want)
 		}

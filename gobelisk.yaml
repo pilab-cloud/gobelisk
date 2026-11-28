@@ -122,6 +122,13 @@ media:
   bind_ip: ""
   public_ip: ""
 
+# Call recording (GOBELISK-48). Requires media.relay: only relayed audio can
+# be captured. Each call writes one mono WAV per direction:
+# <dir>/<call-id>-a.wav (caller) and <dir>/<call-id>-b.wav (callee).
+recording:
+  enabled: false
+  dir: "recordings"
+
 # Pluggable speech-to-text / text-to-speech engine (optional).
 # The core build ships a no-op engine. AI implementations register themselves
 # with speech.Register and are selected here by name. Example for the

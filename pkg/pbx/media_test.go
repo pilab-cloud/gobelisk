@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -204,4 +206,79 @@ func rtpPacket(pt uint8, payload []byte) []byte {
 	binary.BigEndian.PutUint32(h[4:], 160)
 	binary.BigEndian.PutUint32(h[8:], 0x11223344)
 	return append(h, payload...)
+}
+
+// TestMediaRelayRecordsCallAudio covers GOBELISK-48: with recording on, a
+// relayed call leaves a WAV per direction, finalised when the call ends.
+func TestMediaRelayRecordsCallAudio(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Media.Relay = true
+	cfg.Media.BindIP = "127.0.0.1"
+	cfg.Media.PublicIP = "127.0.0.1"
+	cfg.Recording.Enabled = true
+	cfg.Recording.Dir = dir
+
+	dp := dialplan.New()
+	if err := dialplan.ApplyConfig(dp, ivr.NewManager(), ""); err != nil {
+		t.Fatalf("ApplyConfig: %v", err)
+	}
+	server := startServer(t, cfg, dp)
+
+	ua102 := newTestUA(t)
+	ua102.register("102", server)
+	caller := newTestUA(t)
+	callerRTP := newTestUA(t)
+	calleeRTP := newTestUA(t)
+
+	caller.send(inviteWithSDP("rec-call", "100", "102", caller.addr, server, sdpBody("10.0.0.5", 4000)), server)
+	caller.expect("100 Trying", 2*time.Second)
+	inv := ua102.expect("INVITE", 2*time.Second)
+
+	answer := sdpBody(calleeRTP.addr.IP.String(), calleeRTP.addr.Port)
+	ua102.send(respondWithSDP(inv, 200, "102", ua102, answer), server)
+	ok200 := caller.expect("SIP/2.0 200", 2*time.Second)
+
+	callerRelay, ok := media.AudioEndpoint(bodyOf(ok200))
+	if !ok {
+		t.Fatalf("no relay SDP for caller:\n%s", ok200)
+	}
+	calleeRelay, ok := media.AudioEndpoint(bodyOf(inv))
+	if !ok {
+		t.Fatalf("no relay SDP for callee:\n%s", inv)
+	}
+
+	// A little audio in both directions (20 ms of speech-ish samples).
+	callerRTP.send(string(rtpPacket(0, make([]byte, 160))), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: callerRelay.Port})
+	calleeRTP.recv(time.Second)
+	calleeRTP.send(string(rtpPacket(0, make([]byte, 160))), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: calleeRelay.Port})
+	callerRTP.recv(time.Second)
+
+	// Hang up so the recorder is closed and the WAV headers are patched.
+	caller.send(ackOrBye("BYE", "rec-call", "100", "102", caller.addr, server, 2), server)
+	caller.expect("SIP/2.0 200", 2*time.Second)
+	ua102.expect("BYE", 2*time.Second)
+
+	// Wait until the recorder is closed: the header's data size is only
+	// patched then.
+	aPath := filepath.Join(dir, "rec-call-a.wav")
+	var data []byte
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		raw, err := os.ReadFile(aPath)
+		if err == nil && len(raw) > 44 && binary.LittleEndian.Uint32(raw[40:]) == uint32(len(raw)-44) {
+			data = raw
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("recording file was not finalised")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := binary.LittleEndian.Uint32(data[40:]); got != uint32(len(data)-44) {
+		t.Errorf("data size = %d, want %d", got, len(data)-44)
+	}
+	if got := binary.LittleEndian.Uint32(data[40:]) / 2; got < 160 {
+		t.Errorf("recorded samples = %d, want at least 160", got)
+	}
 }

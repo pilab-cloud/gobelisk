@@ -258,6 +258,17 @@ type Config struct {
 	InboundRoutes []InboundRoute `yaml:"inbound_routes"`
 	// Media controls the RTP path of bridged calls (GOBELISK-52).
 	Media MediaConfig `yaml:"media"`
+	// Recording captures relayed call audio (GOBELISK-48).
+	Recording RecordingConfig `yaml:"recording"`
+}
+
+// RecordingConfig controls call recording. Recording needs the media relay
+// (media.relay), because only relayed audio can be captured.
+type RecordingConfig struct {
+	// Enabled turns recording on for every relayed direct call.
+	Enabled bool `yaml:"enabled"`
+	// Dir is where the WAV files are written (default "recordings").
+	Dir string `yaml:"dir"`
 }
 
 // MediaConfig controls RTP relay (GOBELISK-52). With Relay on, the server
@@ -455,6 +466,7 @@ func Default() *Config {
 				TimeoutSeconds: 300,
 			},
 		},
+		Recording: RecordingConfig{Dir: "recordings"},
 	}
 }
 

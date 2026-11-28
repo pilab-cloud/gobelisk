@@ -36,6 +36,7 @@ import (
 
 	"github.com/devopshaven/gobelisk/pkg/media"
 	"github.com/devopshaven/gobelisk/pkg/meeting"
+	"github.com/devopshaven/gobelisk/pkg/recording"
 	"github.com/devopshaven/gobelisk/pkg/ringgroup"
 	"github.com/devopshaven/gobelisk/pkg/rooms"
 	"github.com/devopshaven/gobelisk/pkg/sip"
@@ -186,6 +187,7 @@ type Call struct {
 	mediaPortA int
 	mediaPortB int
 	mediaOffer string // caller SDP, kept for codec selection
+	recorder   *recording.Recorder
 }
 
 // holdOffer is a hold/resume SDP offer that has been forwarded but not yet
