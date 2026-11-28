@@ -164,6 +164,7 @@ type Call struct {
 	StartTime  time.Time
 	AnswerTime time.Time
 	Peer       string // meeting bridge SIP peer, when the call went there
+	Queue      string // queue the call waited in, for CDR (GOBELISK-42)
 
 	// Dialog identity (GOBELISK-10): tags and Contacts let in-dialog
 	// requests be matched to the leg that sent them, not just to the Call-ID.
@@ -1315,6 +1316,10 @@ routing:
 			s.handleRingGroupInvite(m, res.ringGroup, calleeFrom)
 			return
 		}
+		if res.queue != "" {
+			s.handleQueueInvite(m, res.queue, calleeFrom)
+			return
+		}
 		if res.parkEmpty {
 			// The server answers here and keeps the caller parked
 			// (GOBELISK-12).
@@ -1647,6 +1652,12 @@ func (s *Server) handleRingGroupInvite(m sipMsg, name, calleeFrom string) {
 
 // ringSimultaneous rings all members at once and returns the first to answer.
 func (s *Server) ringSimultaneous(m sipMsg, call *Call, members []*Registration) (*ringBranch, *sip.RawMessage) {
+	return s.ringSimultaneousFor(m, call, members, s.ringTimeout())
+}
+
+// ringSimultaneousFor is ringSimultaneous with an explicit ring timeout, used
+// by queues that configure their own (GOBELISK-42).
+func (s *Server) ringSimultaneousFor(m sipMsg, call *Call, members []*Registration, ringTimeout time.Duration) (*ringBranch, *sip.RawMessage) {
 	req := m.msg
 
 	pending := 0
@@ -1655,7 +1666,7 @@ func (s *Server) ringSimultaneous(m sipMsg, call *Call, members []*Registration)
 		pending++
 	}
 
-	timeout := time.After(s.ringTimeout())
+	timeout := time.After(ringTimeout)
 	ringing := false
 	for pending > 0 {
 		select {
@@ -1686,12 +1697,18 @@ func (s *Server) ringSimultaneous(m sipMsg, call *Call, members []*Registration)
 // strategy, and moves on when a member does not answer in time or rejects the
 // call.
 func (s *Server) ringSequential(m sipMsg, call *Call, members []*Registration) (*ringBranch, *sip.RawMessage) {
+	return s.ringSequentialFor(m, call, members, s.ringTimeout())
+}
+
+// ringSequentialFor is ringSequential with an explicit ring timeout, used by
+// queues that configure their own (GOBELISK-42).
+func (s *Server) ringSequentialFor(m sipMsg, call *Call, members []*Registration, ringTimeout time.Duration) (*ringBranch, *sip.RawMessage) {
 	req := m.msg
 	ringing := false
 
 	for _, reg := range members {
 		br := s.sendRingInvite(req, call, reg)
-		deadline := time.After(s.ringTimeout())
+		deadline := time.After(ringTimeout)
 		next := false
 		final := false
 

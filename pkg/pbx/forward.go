@@ -42,6 +42,8 @@ type dialResult struct {
 	// peer is set when a meeting is dialed and a meeting bridge peer is
 	// configured: the call goes to sip:<dialNumber>@<peer> (GOBELISK-52/53).
 	peer *meeting.BridgePeer
+	// queue is set when the dialed destination is a call queue (GOBELISK-42).
+	queue string
 }
 
 // dndEnabled reports whether ext has Do Not Disturb on. The runtime set is
@@ -117,6 +119,17 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 
 		if target.Type == dialplan.TargetRingGroup {
 			return &dialResult{ringGroup: target.Value, target: target}, true
+		}
+
+		// Call queues (GOBELISK-42): the caller waits for an agent instead of
+		// needing a single registered callee.
+		if target.Type == dialplan.TargetQueue {
+			if q := s.cfg.Queue(target.Value); q != nil {
+				return &dialResult{queue: q.Name, target: target}, true
+			}
+			s.log.Warn().Str("queue", target.Value).Msg("unknown queue")
+			m.respond(buildResponse(req, 404, "Not Found", nil, ""))
+			return nil, false
 		}
 
 		// Meetings routed straight to the bridge SIP peer (GOBELISK-52/53):

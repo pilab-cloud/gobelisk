@@ -268,6 +268,78 @@ type Config struct {
 	Security SecurityConfig `yaml:"security"`
 	// CDR configures call detail record persistence (GOBELISK-49).
 	CDR CDRConfig `yaml:"cdr"`
+	// Queues are call queues (ACD) entered from the dialplan (GOBELISK-42).
+	Queues []QueueConfig `yaml:"queues"`
+}
+
+// QueueConfig is one call queue: calls wait for an available member and are
+// retried until MaxWaitSeconds, then overflowed (GOBELISK-42).
+type QueueConfig struct {
+	Name string `yaml:"name"`
+	// Members are the agent extensions.
+	Members []string `yaml:"members"`
+	// Strategy is simultaneous, round-robin, least-recent or random
+	// (default round-robin).
+	Strategy string `yaml:"strategy"`
+	// RingTimeoutSeconds is how long one member rings before the next is
+	// tried (default: features.ring_timeout_seconds).
+	RingTimeoutSeconds int `yaml:"ring_timeout_seconds"`
+	// MaxWaitSeconds is how long a caller may wait in the queue (default 120).
+	MaxWaitSeconds int `yaml:"max_wait_seconds"`
+	// RetrySeconds is the pause between attempts when no member is
+	// available (default 10).
+	RetrySeconds int `yaml:"retry_seconds"`
+	// Overflow is a dialable destination the caller is redirected to when
+	// the wait expires; empty answers 480.
+	Overflow string `yaml:"overflow"`
+}
+
+// Queue returns the queue with the given name, or nil.
+func (c *Config) Queue(name string) *QueueConfig {
+	if c == nil {
+		return nil
+	}
+	for i := range c.Queues {
+		if c.Queues[i].Name == name {
+			return &c.Queues[i]
+		}
+	}
+	return nil
+}
+
+// QueueStrategy maps the configured strategy to a ring strategy, defaulting to
+// round-robin.
+func (q QueueConfig) QueueStrategy() string {
+	switch q.Strategy {
+	case "simultaneous", "round-robin", "least-recent", "random":
+		return q.Strategy
+	default:
+		return "round-robin"
+	}
+}
+
+// QueueRingTimeout is how long one agent rings.
+func (q QueueConfig) QueueRingTimeout(fallback time.Duration) time.Duration {
+	if q.RingTimeoutSeconds > 0 {
+		return time.Duration(q.RingTimeoutSeconds) * time.Second
+	}
+	return fallback
+}
+
+// QueueMaxWait is how long a caller may wait in the queue.
+func (q QueueConfig) QueueMaxWait() time.Duration {
+	if q.MaxWaitSeconds > 0 {
+		return time.Duration(q.MaxWaitSeconds) * time.Second
+	}
+	return 120 * time.Second
+}
+
+// QueueRetry is the pause before another attempt when nobody is available.
+func (q QueueConfig) QueueRetry() time.Duration {
+	if q.RetrySeconds > 0 {
+		return time.Duration(q.RetrySeconds) * time.Second
+	}
+	return 10 * time.Second
 }
 
 // CDRConfig selects where call detail records go. The default (noop) discards

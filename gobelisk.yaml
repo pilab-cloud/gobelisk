@@ -146,6 +146,19 @@ meeting_service_url: ""
 meeting_bridge_peer: ""
 meeting_bridge_ext: ""
 
+# Call queues (ACD, GOBELISK-42). A call enters a queue with
+# `route <number> -> queue <name>`. Agents are rung in strategy order; when
+# nobody is available the caller waits and the queue retries until
+# max_wait_seconds, then redirects to `overflow` (302) or answers 480.
+queues: []
+#  - name: support
+#    members: ["200", "201", "202"]
+#    strategy: round-robin      # round-robin | least-recent | random | simultaneous
+#    ring_timeout_seconds: 15
+#    max_wait_seconds: 120
+#    retry_seconds: 10
+#    overflow: "500"
+
 # Call detail records (GOBELISK-49). "noop" discards them; "csv" and "xml"
 # append the record of every finished call to `path`.
 cdr:

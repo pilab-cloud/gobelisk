@@ -111,3 +111,44 @@ func TestLoadSpeechConfig(t *testing.T) {
 		t.Errorf("asr.timeout_seconds = %v, want 12", asr["timeout_seconds"])
 	}
 }
+
+func TestQueueDefaultsAndLookup(t *testing.T) {
+	c := Default()
+	c.Queues = []QueueConfig{{
+		Name:     "support",
+		Members:  []string{"200", "201"},
+		Strategy: "nonsense",
+	}}
+
+	q := c.Queue("support")
+	if q == nil {
+		t.Fatal("Queue(support) = nil")
+	}
+	if got := q.QueueStrategy(); got != "round-robin" {
+		t.Errorf("QueueStrategy = %q, want round-robin", got)
+	}
+	if got := q.QueueMaxWait(); got != 120*time.Second {
+		t.Errorf("QueueMaxWait = %v, want 2m", got)
+	}
+	if got := q.QueueRetry(); got != 10*time.Second {
+		t.Errorf("QueueRetry = %v, want 10s", got)
+	}
+	if got := q.QueueRingTimeout(20 * time.Second); got != 20*time.Second {
+		t.Errorf("QueueRingTimeout fallback = %v, want 20s", got)
+	}
+
+	q.RingTimeoutSeconds = 5
+	q.MaxWaitSeconds = 30
+	q.RetrySeconds = 3
+	q.Strategy = "random"
+	if q.QueueRingTimeout(time.Second) != 5*time.Second ||
+		q.QueueMaxWait() != 30*time.Second ||
+		q.QueueRetry() != 3*time.Second ||
+		q.QueueStrategy() != "random" {
+		t.Errorf("configured queue helpers ignored the settings: %+v", q)
+	}
+
+	if c.Queue("missing") != nil {
+		t.Error("Queue(missing) != nil")
+	}
+}

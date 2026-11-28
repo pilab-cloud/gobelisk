@@ -61,11 +61,16 @@ func (s *Server) exportCDR(c *Call) {
 		rec.RingDuration = c.AnswerTime.Sub(start)
 		rec.BillableDuration = end.Sub(c.AnswerTime)
 	}
+	meta := map[string]string{}
 	if c.MeetingID != "" {
-		rec.Metadata = map[string]string{
-			"meeting_id":         c.MeetingID,
-			"meeting_session_id": c.SessionID,
-		}
+		meta["meeting_id"] = c.MeetingID
+		meta["meeting_session_id"] = c.SessionID
+	}
+	if c.Queue != "" {
+		meta["queue"] = c.Queue
+	}
+	if len(meta) > 0 {
+		rec.Metadata = meta
 	}
 
 	if err := s.cdrExporter.Export(rec); err != nil {

@@ -14,6 +14,9 @@ const (
 	TargetMenu      TargetType = "menu"
 	TargetMeeting   TargetType = "meeting"
 	TargetRingGroup TargetType = "ringgroup"
+	// TargetQueue is a call queue (ACD): the call waits for an agent
+	// (GOBELISK-42).
+	TargetQueue TargetType = "queue"
 	// TargetTimeCondition routes according to a time condition: the caller
 	// is sent to the condition's in-window destination, or to its
 	// Otherwise destination outside the window (GOBELISK-19).
@@ -142,6 +145,12 @@ func (d *DialPlan) Parse(input string) Target {
 					return t
 				case "ringgroup":
 					t.Type = TargetRingGroup
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
+				case "queue":
+					t.Type = TargetQueue
 					if len(fields) > 1 {
 						t.Value = fields[1]
 					}

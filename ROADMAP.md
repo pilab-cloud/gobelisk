@@ -77,7 +77,7 @@ Issue links point at the [PiR@ issue tracker](https://pira.hu) (`https://pira.hu
 
 ## Call center
 
-- ❌ Queues / ACD — [GOBELISK-42](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-42)
+- 🟡 Queues / ACD — queue config, member filtering, strategies, retry, max wait and overflow; MOH and agent login/wrap-up still open — [GOBELISK-42](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-42)
 - ❌ Agent login/logout — [GOBELISK-43](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-43)
 - ✅ Ring strategies (simultaneous, round-robin, least-recent, random) — [GOBELISK-44](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-44)
 - ❌ Wrap-up time — [GOBELISK-45](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-45)

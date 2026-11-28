@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shutdown now waits briefly for in-flight request handlers, and a caller
   CANCEL answers the pending INVITE with 487 and stops the handler instead
   of leaving it waiting (CDR status is `canceled`).
+- Call queues (ACD): `queues` config with members, a ring strategy, retry,
+  maximum wait and overflow; calls enter with `route <n> -> queue <name>`
+  and the queue name is recorded in the CDR (GOBELISK-42).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection
