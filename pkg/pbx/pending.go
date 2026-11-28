@@ -155,7 +155,7 @@ func (s *Server) relayPending(tx *pendingTx, resp *sip.RawMessage) {
 	// retry, not the caller's to see (GOBELISK-21).
 	if resp.StatusCode >= 180 && tx.relayable(resp) {
 		body := resp.Body
-		if tx.method == "INVITE" && resp.StatusCode < 300 && tx.call != nil {
+		if (tx.method == "INVITE" || tx.method == "UPDATE") && resp.StatusCode < 300 && tx.call != nil {
 			// The answer's SDP (and any re-INVITE offer) must point the
 			// sender at the relay port that leg owns (GOBELISK-52).
 			if ep, ok := media.AudioEndpoint(body); ok {

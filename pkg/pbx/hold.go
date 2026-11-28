@@ -195,9 +195,9 @@ func (s *Server) forwardInDialog(m sipMsg, call *Call, method string) {
 		uri = call.remoteTarget(otherLeg(leg))
 	}
 	body := req.Body
-	if method == "INVITE" && body != "" {
-		// A re-INVITE carries the sender's SDP: point the other leg at the
-		// relay port it owns (GOBELISK-52).
+	if (method == "INVITE" || method == "UPDATE") && body != "" {
+		// An in-dialog re-INVITE/UPDATE carries the sender's SDP: point the
+		// other leg at the relay port it owns (GOBELISK-52).
 		if ep, ok := media.AudioEndpoint(body); ok {
 			call.seedMediaPeer(leg, ep)
 		}
