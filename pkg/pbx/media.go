@@ -2,8 +2,10 @@ package pbx
 
 import (
 	"net"
+	"strings"
 
 	"github.com/devopshaven/gobelisk/pkg/media"
+	"github.com/devopshaven/gobelisk/pkg/meeting"
 	"github.com/devopshaven/gobelisk/pkg/recording"
 )
 
@@ -167,6 +169,20 @@ func (s *Server) startMediaRelay(call *Call, callerSDP string) string {
 		Int("calleePort", relay.PortB()).
 		Msg("media relay allocated")
 	return out
+}
+
+// meetingBridgePeer returns the configured meeting bridge SIP peer, or nil
+// when meeting calls should route through the dialplan instead (GOBELISK-53).
+func (s *Server) meetingBridgePeer() *meeting.BridgePeer {
+	if s.cfg == nil || strings.TrimSpace(s.cfg.MeetingBridgePeer) == "" {
+		return nil
+	}
+	peer, err := meeting.ParseBridgePeer(s.cfg.MeetingBridgePeer)
+	if err != nil {
+		s.log.Warn().Err(err).Str("peer", s.cfg.MeetingBridgePeer).Msg("invalid meeting bridge peer")
+		return nil
+	}
+	return peer
 }
 
 // configureMediaCodecs derives the per-direction codec mapping from the

@@ -8,6 +8,7 @@ import (
 
 	"github.com/devopshaven/gobelisk/pkg/config"
 	"github.com/devopshaven/gobelisk/pkg/dialplan"
+	"github.com/devopshaven/gobelisk/pkg/meeting"
 	"github.com/devopshaven/gobelisk/pkg/sip"
 )
 
@@ -38,6 +39,9 @@ type dialResult struct {
 	trunk      *trunkState
 	dialNumber string
 	callerID   string
+	// peer is set when a meeting is dialed and a meeting bridge peer is
+	// configured: the call goes to sip:<dialNumber>@<peer> (GOBELISK-52/53).
+	peer *meeting.BridgePeer
 }
 
 // dndEnabled reports whether ext has Do Not Disturb on. The runtime set is
@@ -113,6 +117,23 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 
 		if target.Type == dialplan.TargetRingGroup {
 			return &dialResult{ringGroup: target.Value, target: target}, true
+		}
+
+		// Meetings routed straight to the bridge SIP peer (GOBELISK-52/53):
+		// the meeting name becomes the user part of the outgoing INVITE.
+		if target.Type == dialplan.TargetMeeting {
+			if peer := s.meetingBridgePeer(); peer != nil {
+				s.log.Info().
+					Str("meeting", target.Value).
+					Str("peer", peer.String()).
+					Msg("routing meeting to bridge peer")
+				return &dialResult{
+					target:     target,
+					calleeExt:  "meeting:" + target.Value,
+					peer:       peer,
+					dialNumber: target.Value,
+				}, true
+			}
 		}
 
 		// Time conditions (GOBELISK-19): the dialed name routes to its

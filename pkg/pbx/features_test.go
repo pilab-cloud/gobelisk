@@ -181,11 +181,14 @@ func startServerWith(t *testing.T, cfg *config.Config, dp *dialplan.DialPlan, op
 	s := NewServer(opts...)
 	ready := make(chan struct{})
 	s.onListen = func() { close(ready) }
-	go func() { _ = s.ListenUDP(port) }()
+	listenErr := make(chan error, 1)
+	go func() { listenErr <- s.ListenUDP(port) }()
 	t.Cleanup(func() { s.Close() })
 
 	select {
 	case <-ready:
+	case err := <-listenErr:
+		t.Fatalf("server failed to listen: %v", err)
 	case <-time.After(3 * time.Second):
 		t.Fatal("server did not start listening")
 	}

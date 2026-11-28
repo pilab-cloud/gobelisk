@@ -159,6 +159,7 @@ type Call struct {
 	Inbound    bool
 	StartTime  time.Time
 	AnswerTime time.Time
+	Peer       string // meeting bridge SIP peer, when the call went there
 
 	// Dialog identity (GOBELISK-10): tags and Contacts let in-dialog
 	// requests be matched to the leg that sent them, not just to the Call-ID.
@@ -1305,13 +1306,18 @@ routing:
 			return
 		}
 
-		// Address and Request-URI: a local leg rings its registration, an
-		// outbound leg dials the selected trunk (GOBELISK-21).
+		// Address and Request-URI: a local leg rings its registration, a
+		// meeting goes to its bridge peer, an outbound leg dials the selected
+		// trunk (GOBELISK-21 / GOBELISK-53).
 		addr, reqURI := (*net.UDPAddr)(nil), ""
-		if res.trunk != nil {
+		switch {
+		case res.peer != nil:
+			addr = res.peer.Addr()
+			reqURI = res.peer.CallURI(res.dialNumber)
+		case res.trunk != nil:
 			addr = res.trunk.addr()
 			reqURI = res.trunk.callURI(res.dialNumber)
-		} else {
+		default:
 			addr = res.reg.Addr
 			reqURI = fmt.Sprintf("sip:%s@%s", res.calleeExt, res.reg.Addr.String())
 		}
@@ -1331,6 +1337,10 @@ routing:
 		if res.trunk != nil {
 			trunkName = res.trunk.cfg.Name
 		}
+		peerName := ""
+		if res.peer != nil {
+			peerName = res.peer.String()
+		}
 
 		call := s.getCall(callID)
 		if call == nil {
@@ -1346,6 +1356,7 @@ routing:
 				From:          fromHeader,
 				To:            dialed,
 				Trunk:         trunkName,
+				Peer:          peerName,
 				Inbound:       inbound,
 				StartTime:     time.Now(),
 			}
@@ -1357,6 +1368,7 @@ routing:
 			call.CalleeAddr = addr
 			call.calleeFrom = calleeFrom
 			call.Trunk = trunkName
+			call.Peer = peerName
 			call.To = dialed
 		}
 

@@ -245,7 +245,11 @@ type Config struct {
 	DialPlan          string        `yaml:"dialplan"`
 	MeetingServiceURL string        `yaml:"meeting_service_url"`
 	MeetingBridgeExt  string        `yaml:"meeting_bridge_ext"`
-	Speech            SpeechConfig  `yaml:"speech"`
+	// MeetingBridgePeer is the SIP peer that carries meeting audio. A call to
+	// a meeting is sent to sip:<meeting>@<peer>. Empty disables direct
+	// meeting-peer routing (GOBELISK-52/53).
+	MeetingBridgePeer string       `yaml:"meeting_bridge_peer"`
+	Speech            SpeechConfig `yaml:"speech"`
 	// Trunks are the provisioned SIP/PSTN/IAX trunks (GOBELISK-24). The
 	// config file is the durable store; management-RPC edits apply until
 	// the next reload.

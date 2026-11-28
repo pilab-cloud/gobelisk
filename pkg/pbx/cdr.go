@@ -32,7 +32,7 @@ func (s *Server) exportCDR(c *Call) {
 	switch {
 	case c.Inbound:
 		direction = cdr.DirectionInbound
-	case c.Trunk != "":
+	case c.Trunk != "" || c.Peer != "":
 		direction = cdr.DirectionOutbound
 	}
 

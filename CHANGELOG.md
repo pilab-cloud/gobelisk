@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CDR persistence wired into the call lifecycle: answered/no-answer status,
   direction, trunk, ring and billable durations, exported to CSV/XML
   (`cdr.exporter`, `cdr.path`) (GOBELISK-49).
+- Meeting routing to a SIP bridge peer (`meeting_bridge_peer`): a dialed
+  meeting becomes `sip:<meeting>@<peer>` with relayed, codec-matched audio
+  (GOBELISK-52 / GOBELISK-53).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection

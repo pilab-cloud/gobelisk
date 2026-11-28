@@ -138,6 +138,14 @@ security:
   extension_networks: {}
   trunk_networks: {}
 
+# Pir² meeting integration. A meeting reached with `route <number> -> meeting
+# <name>` is sent to the bridge SIP peer as sip:<name>@<peer>: the bridge is a
+# plain SIP UAS, no registration. With media.relay on, audio is relayed and
+# G.711 codecs are matched. Empty disables direct meeting routing.
+meeting_service_url: ""
+meeting_bridge_peer: ""
+meeting_bridge_ext: ""
+
 # Call detail records (GOBELISK-49). "noop" discards them; "csv" and "xml"
 # append the record of every finished call to `path`.
 cdr:
