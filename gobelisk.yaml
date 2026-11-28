@@ -129,6 +129,15 @@ recording:
   enabled: false
   dir: "recordings"
 
+# Source ACLs (GOBELISK-62). Empty lists allow everything, so the default
+# config behaves exactly as before. Once set, REGISTER and INVITE from an
+# address outside the matching list are rejected with 403. A bare address is
+# a single-host network. An extension's own list wins over the global one.
+security:
+  allowed_networks: []
+  extension_networks: {}
+  trunk_networks: {}
+
 # Pluggable speech-to-text / text-to-speech engine (optional).
 # The core build ships a no-op engine. AI implementations register themselves
 # with speech.Register and are selected here by name. Example for the

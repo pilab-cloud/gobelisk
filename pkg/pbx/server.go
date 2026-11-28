@@ -1065,6 +1065,12 @@ func (s *Server) handleRegister(m sipMsg) {
 		ext = userFromURI(req.Target)
 	}
 
+	// Source ACL (GOBELISK-62): registration from a network the extension is
+	// not allowed to use is rejected.
+	if s.aclDenied(m, "register", ext, s.registrationNetworks(ext)) {
+		return
+	}
+
 	contact := getHeader(req, "Contact")
 	caddr := parseContactAddr(contact)
 	if caddr == nil {
@@ -1210,6 +1216,12 @@ func (s *Server) handleInvite(m sipMsg) {
 	dialed := userFromURI(req.Target)
 	if dialed == "" {
 		dialed = userFromURI(getHeader(req, "To"))
+	}
+
+	// Source ACL (GOBELISK-62): trunk and extension networks decide whether
+	// this INVITE may enter the dialplan at all.
+	if s.aclDenied(m, "call", userFromURI(getHeader(req, "From")), s.callNetworks(m.addr)) {
+		return
 	}
 
 	// Feature codes (GOBELISK-18): *78/*79 toggle DND, *70 parks the caller

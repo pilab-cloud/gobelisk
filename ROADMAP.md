@@ -115,7 +115,7 @@ Issue links point at the [PiR@ issue tracker](https://pira.hu) (`https://pira.hu
 - ❌ Backup/restore — [GOBELISK-59](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-59)
 - ❌ Multi-tenant / multi-domain — [GOBELISK-60](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-60)
 - ❌ Failover / HA / clustering — [GOBELISK-61](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-61)
-- ❌ Security hardening (firewall, IDS, ACLs, SRTP enforcement) — [GOBELISK-62](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-62)
+- 🟡 Security hardening — source ACLs for REGISTER and INVITE (global, per-extension, per-trunk); SRTP enforcement, brute-force protection and audit logging still open — [GOBELISK-62](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-62)
 
 ## Integrations
 

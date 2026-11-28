@@ -260,6 +260,20 @@ type Config struct {
 	Media MediaConfig `yaml:"media"`
 	// Recording captures relayed call audio (GOBELISK-48).
 	Recording RecordingConfig `yaml:"recording"`
+	// Security holds source ACLs (GOBELISK-62).
+	Security SecurityConfig `yaml:"security"`
+}
+
+// SecurityConfig restricts which sources may register or call. Every list is
+// empty by default, which leaves the PBX open exactly as before; once a list
+// is set, addresses outside it are rejected with 403.
+type SecurityConfig struct {
+	// AllowedNetworks is the global default ACL (CIDRs, or bare addresses).
+	AllowedNetworks []string `yaml:"allowed_networks"`
+	// ExtensionNetworks overrides the global ACL per extension.
+	ExtensionNetworks map[string][]string `yaml:"extension_networks"`
+	// TrunkNetworks restricts calls arriving on a provisioned trunk.
+	TrunkNetworks map[string][]string `yaml:"trunk_networks"`
 }
 
 // RecordingConfig controls call recording. Recording needs the media relay
@@ -511,6 +525,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Server.TLSPort == 0 {
 		cfg.Server.TLSPort = 15061
+	}
+	if err := cfg.ValidateSecurity(); err != nil {
+		return nil, err
 	}
 	return cfg, nil
 }

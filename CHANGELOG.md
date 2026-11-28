@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `pkg/recording`: streaming mono WAV writers and a relay media tap, so
   relayed calls can be recorded per direction (`recording.enabled`,
   `recording.dir`) (GOBELISK-48).
+- Source ACLs for REGISTER and INVITE, globally, per extension and per trunk,
+  validated when the config loads (`security` section) (GOBELISK-62).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection
