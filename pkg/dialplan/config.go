@@ -14,6 +14,7 @@ import (
 func ApplyConfig(dp *DialPlan, ivrMgr *ivr.Manager, text string) error {
 	dp.Rules = nil
 	dp.RingGroups = make(map[string]*RingGroup)
+	dp.resetTimeConfig()
 
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	var currentMenu *ivr.Menu
@@ -103,6 +104,30 @@ func ApplyConfig(dp *DialPlan, ivrMgr *ivr.Manager, text string) error {
 			continue
 		}
 
+		// timegroup <name> <days> <HH:MM-HH:MM> [<HH:MM-HH:MM>...]
+		if strings.HasPrefix(line, "timegroup ") {
+			group, err := parseTimeGroup(line)
+			if err != nil {
+				return err
+			}
+			if existing := dp.TimeGroups[group.Name]; existing != nil {
+				existing.Rules = append(existing.Rules, group.Rules...)
+			} else {
+				dp.TimeGroups[group.Name] = group
+			}
+			continue
+		}
+
+		// timecondition <name> group <group> [invert] -> <dest> [else <dest>]
+		if strings.HasPrefix(line, "timecondition ") {
+			cond, err := parseTimeCondition(line)
+			if err != nil {
+				return err
+			}
+			dp.TimeConditions[cond.Name] = cond
+			continue
+		}
+
 		// route <pattern> -> <action>
 		if strings.HasPrefix(line, "route ") {
 			fields := strings.Fields(line)
@@ -185,7 +210,7 @@ func parseRingGroup(line string) (*RingGroup, error) {
 	}
 
 	switch strategy {
-	case StrategySimultaneous, StrategyRoundRobin, StrategyLeastRecent:
+	case StrategySimultaneous, StrategyRoundRobin, StrategyLeastRecent, StrategyRandom:
 	default:
 		return nil, fmt.Errorf("ringgroup %s: unknown strategy %q", name, strategy)
 	}

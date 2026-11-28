@@ -76,3 +76,35 @@ func TestLeastRecentOrdersByLastAnswered(t *testing.T) {
 		t.Errorf("Order = %v, want %v", got, want)
 	}
 }
+
+func TestRandomReturnsAPermutation(t *testing.T) {
+	s := NewState()
+	members := []string{"100", "101", "102", "103", "104"}
+
+	for i := 0; i < 20; i++ {
+		got := s.Order("g", dialplan.StrategyRandom, members)
+		if len(got) != len(members) {
+			t.Fatalf("Order returned %d members, want %d", len(got), len(members))
+		}
+		seen := make(map[string]bool, len(got))
+		for _, m := range got {
+			if seen[m] {
+				t.Fatalf("Order has duplicate %q: %v", m, got)
+			}
+			seen[m] = true
+		}
+	}
+
+	// The order should differ at least once over many draws; a fixed order
+	// means shuffling is broken.
+	same := true
+	first := s.Order("g", dialplan.StrategyRandom, members)
+	for i := 0; i < 50 && same; i++ {
+		if !reflect.DeepEqual(s.Order("g", dialplan.StrategyRandom, members), first) {
+			same = false
+		}
+	}
+	if same {
+		t.Error("random strategy returned the same order 51 times")
+	}
+}

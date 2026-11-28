@@ -113,3 +113,14 @@ func TestApplyConfigDoesNotDuplicateRoutes(t *testing.T) {
 		t.Errorf("rules after reload = %d, want %d", got, want)
 	}
 }
+
+func TestApplyConfigRandomRingGroup(t *testing.T) {
+	dp := applyTestConfig(t, "ringgroup lottery strategy random -> 100 101\n")
+	g := dp.RingGroups["lottery"]
+	if g == nil {
+		t.Fatal("lottery ring group missing")
+	}
+	if g.Strategy != StrategyRandom {
+		t.Errorf("strategy = %q, want %q", g.Strategy, StrategyRandom)
+	}
+}

@@ -115,6 +115,21 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 			return &dialResult{ringGroup: target.Value, target: target}, true
 		}
 
+		// Time conditions (GOBELISK-19): the dialed name routes to its
+		// in-window or otherwise destination, whichever the clock says.
+		if target.Type == dialplan.TargetTimeCondition {
+			dest, ok := s.dialPlan.ResolveTimeCondition(target.Value, s.dialPlan.Clock())
+			if !ok {
+				s.log.Info().Str("condition", target.Value).Msg("time condition has no destination now")
+				m.respond(buildResponse(req, 404, "Not Found", nil, ""))
+				return nil, false
+			}
+			s.log.Info().Str("condition", target.Value).Str("to", dest).Msg("time condition routed")
+			dialed = dest
+			*hops++
+			continue
+		}
+
 		calleeExt, ok := s.dialPlan.ResolveExtension(target)
 		if !ok {
 			s.log.Debug().Str("dialed", dialed).Msg("no explicit dialplan route, treating as extension")

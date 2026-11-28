@@ -1,6 +1,9 @@
 package dialplan
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // TargetType describes where a dialed string routes.
 type TargetType string
@@ -11,8 +14,12 @@ const (
 	TargetMenu      TargetType = "menu"
 	TargetMeeting   TargetType = "meeting"
 	TargetRingGroup TargetType = "ringgroup"
-	TargetService   TargetType = "service"
-	TargetUnknown   TargetType = "unknown"
+	// TargetTimeCondition routes according to a time condition: the caller
+	// is sent to the condition's in-window destination, or to its
+	// Otherwise destination outside the window (GOBELISK-19).
+	TargetTimeCondition TargetType = "timecondition"
+	TargetService       TargetType = "service"
+	TargetUnknown       TargetType = "unknown"
 )
 
 // RingStrategy selects how a ring group distributes an incoming call.
@@ -27,6 +34,8 @@ const (
 	// StrategyLeastRecent rings members in order of how long ago they last
 	// answered, least recent first.
 	StrategyLeastRecent RingStrategy = "least-recent"
+	// StrategyRandom rings the members in a fresh random order every call.
+	StrategyRandom RingStrategy = "random"
 )
 
 // RingGroup is a named set of extensions dialed as one number.
@@ -61,19 +70,37 @@ type DialPlan struct {
 	Meetings map[string]string
 	// RingGroups maps a ring group number/name to its members and strategy.
 	RingGroups map[string]*RingGroup
+	// TimeGroups are named sets of clock windows (GOBELISK-19).
+	TimeGroups map[string]*TimeGroup
+	// TimeConditions route a dialed name according to a time group
+	// (GOBELISK-19).
+	TimeConditions map[string]*TimeCondition
+	// Now is the clock time conditions are evaluated against. Nil means
+	// time.Now, so tests can pin the clock.
+	Now func() time.Time
 	// Rules are ordered decision-language routes.
 	Rules []RouteRule
+}
+
+// Now returns the clock used to evaluate time conditions.
+func (d *DialPlan) Clock() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
 }
 
 // New returns a DialPlan with sensible defaults.
 func New() *DialPlan {
 	return &DialPlan{
-		Extensions: make(map[string]string),
-		Rooms:      make(map[string]string),
-		Menus:      make(map[string]string),
-		Meetings:   make(map[string]string),
-		RingGroups: make(map[string]*RingGroup),
-		Rules:      []RouteRule{},
+		Extensions:     make(map[string]string),
+		Rooms:          make(map[string]string),
+		Menus:          make(map[string]string),
+		Meetings:       make(map[string]string),
+		RingGroups:     make(map[string]*RingGroup),
+		TimeGroups:     make(map[string]*TimeGroup),
+		TimeConditions: make(map[string]*TimeCondition),
+		Rules:          []RouteRule{},
 	}
 }
 
@@ -119,6 +146,12 @@ func (d *DialPlan) Parse(input string) Target {
 						t.Value = fields[1]
 					}
 					return t
+				case "timecondition", "tc":
+					t.Type = TargetTimeCondition
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
 				case "hangup":
 					t.Type = TargetService
 					t.Value = "hangup"
@@ -130,6 +163,14 @@ func (d *DialPlan) Parse(input string) Target {
 				}
 			}
 		}
+	}
+
+	// A time condition may be dialed by name; it routes to its in-window or
+	// otherwise destination (GOBELISK-19).
+	if _, ok := d.TimeConditions[input]; ok {
+		t.Type = TargetTimeCondition
+		t.Value = input
+		return t
 	}
 
 	// A ring group may be dialed directly by its number or name.

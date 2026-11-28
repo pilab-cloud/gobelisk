@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Time groups and time conditions in the dialplan: named clock windows
+  (weekday sets, overnight wrap) route a dialed name to an in-window or
+  otherwise destination (GOBELISK-19).
+- `random` ring group strategy, completing simultaneous, round-robin,
+  least-recent and random (GOBELISK-44).
+- `pkg/media`: RTP relay with SDP rewriting and audio payload negotiation,
+  wired behind `media.relay` so both call legs send media through the server
+  (GOBELISK-52).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection

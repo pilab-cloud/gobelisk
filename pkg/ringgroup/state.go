@@ -4,6 +4,7 @@
 package ringgroup
 
 import (
+	"math/rand"
 	"sort"
 	"sync"
 	"time"
@@ -56,6 +57,8 @@ func (s *State) Order(group string, strategy dialplan.RingStrategy, members []st
 		sort.SliceStable(out, func(i, j int) bool {
 			return s.lastAnswered[out[i]].Before(s.lastAnswered[out[j]])
 		})
+	case dialplan.StrategyRandom:
+		rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
 	}
 	return out
 }

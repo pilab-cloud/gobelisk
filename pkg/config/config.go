@@ -256,6 +256,23 @@ type Config struct {
 	// InboundRoutes map DIDs arriving on a trunk to a destination
 	// (GOBELISK-20).
 	InboundRoutes []InboundRoute `yaml:"inbound_routes"`
+	// Media controls the RTP path of bridged calls (GOBELISK-52).
+	Media MediaConfig `yaml:"media"`
+}
+
+// MediaConfig controls RTP relay (GOBELISK-52). With Relay on, the server
+// rewrites each leg's SDP to point at a relay socket, so media flows through
+// the PBX instead of directly between the endpoints. That is what lets a SIP
+// caller be bridged to an SFU peer that cannot reach the caller directly.
+type MediaConfig struct {
+	// Relay turns SDP rewriting and RTP relaying on.
+	Relay bool `yaml:"relay"`
+	// BindIP is the local address the relay sockets bind to (default: all
+	// interfaces).
+	BindIP string `yaml:"bind_ip"`
+	// PublicIP is the address advertised in the rewritten SDP when the
+	// server is behind NAT; empty advertises the server's local IP.
+	PublicIP string `yaml:"public_ip"`
 }
 
 // MatchPattern matches a dialed number against a route pattern: a trailing

@@ -97,6 +97,29 @@ inbound_routes: []
 #    cid_strip: 2
 #    cid_prefix: "+36"
 
+# Decision language (GOBELISK-19). Time groups are named clock windows;
+# time conditions route a dialed name in or out of a window. Ring groups
+# accept the simultaneous, round-robin, least-recent and random strategies.
+#
+# dialplan: |
+#   timegroup office mon-fri 09:00-17:00
+#   timegroup office sat 10:00-12:00
+#   timegroup night * 22:00-06:00
+#   timecondition business-hours group office -> 100 else 500
+#   timecondition after-hours group office invert -> 500 else 100
+#   ringgroup sales strategy round-robin -> 200 201 202
+#   ringgroup overflow strategy random -> 200 201 202
+#   route 700 -> timecondition business-hours
+
+# Media path (GOBELISK-52). With relay on, the server rewrites each leg's
+# SDP to point at a relay socket and forwards RTP both ways, so a SIP caller
+# can be bridged to an SFU peer it cannot reach directly. public_ip is what
+# peers are told to send RTP to when the server is behind NAT.
+media:
+  relay: false
+  bind_ip: ""
+  public_ip: ""
+
 # Pluggable speech-to-text / text-to-speech engine (optional).
 # The core build ships a no-op engine. AI implementations register themselves
 # with speech.Register and are selected here by name. Example for the
