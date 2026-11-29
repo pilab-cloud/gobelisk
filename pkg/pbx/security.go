@@ -40,29 +40,31 @@ func sourceAllowed(addr *net.UDPAddr, cidrs []string) bool {
 // registrationNetworks returns the ACL for an extension: its own entry wins,
 // otherwise the global allowed networks apply.
 func (s *Server) registrationNetworks(ext string) []string {
-	if s.cfg == nil {
+	cfg := s.config()
+	if cfg == nil {
 		return nil
 	}
-	if nets, ok := s.cfg.Security.ExtensionNetworks[ext]; ok {
+	if nets, ok := cfg.Security.ExtensionNetworks[ext]; ok {
 		return nets
 	}
-	return s.cfg.Security.AllowedNetworks
+	return cfg.Security.AllowedNetworks
 }
 
 // callNetworks returns the ACL for an INVITE from addr: a call arriving on a
 // provisioned trunk uses that trunk's ACL, a registered extension uses the
 // global ACL, and anything else falls back to the global networks.
 func (s *Server) callNetworks(addr *net.UDPAddr) []string {
-	if s.cfg == nil {
+	cfg := s.config()
+	if cfg == nil {
 		return nil
 	}
 	if tr := s.trunkByAddr(addr); tr != nil {
-		if nets, ok := s.cfg.Security.TrunkNetworks[tr.cfg.Name]; ok {
+		if nets, ok := cfg.Security.TrunkNetworks[tr.cfg.Name]; ok {
 			return nets
 		}
-		return s.cfg.Security.AllowedNetworks
+		return cfg.Security.AllowedNetworks
 	}
-	return s.cfg.Security.AllowedNetworks
+	return cfg.Security.AllowedNetworks
 }
 
 // aclDenied answers the request with 403 and logs why. It returns true when the

@@ -453,8 +453,12 @@ func (s *Server) syncTrunks() {
 
 // syncTrunksLocked is syncTrunks with s.trunkMu already held.
 func (s *Server) syncTrunksLocked() {
-	seen := make(map[string]bool, len(s.cfg.Trunks))
-	for _, tc := range s.cfg.Trunks {
+	cfg := s.config()
+	if cfg == nil {
+		return
+	}
+	seen := make(map[string]bool, len(cfg.Trunks))
+	for _, tc := range cfg.Trunks {
 		seen[tc.Name] = true
 		st, ok := s.trunkStates[tc.Name]
 		switch {
@@ -591,8 +595,9 @@ func protoTrunk(tc config.TrunkConfig, status trunkStatus, known bool) *gobelisk
 func (s *Server) ListTrunks(ctx context.Context, req *connect.Request[gobeliskv1.ListTrunksRequest]) (*connect.Response[gobeliskv1.ListTrunksResponse], error) {
 	s.trunkMu.Lock()
 	defer s.trunkMu.Unlock()
-	out := make([]*gobeliskv1.Trunk, 0, len(s.cfg.Trunks))
-	for _, tc := range s.cfg.Trunks {
+	cfg := s.config()
+	out := make([]*gobeliskv1.Trunk, 0, len(cfg.Trunks))
+	for _, tc := range cfg.Trunks {
 		var status trunkStatus
 		known := false
 		if st, ok := s.trunkStates[tc.Name]; ok {
@@ -613,14 +618,17 @@ func (s *Server) CreateTrunk(ctx context.Context, req *connect.Request[gobeliskv
 	if err := tc.Valid(); err != nil {
 		return nil, err
 	}
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
 	s.trunkMu.Lock()
 	defer s.trunkMu.Unlock()
-	for _, existing := range s.cfg.Trunks {
+	cfg := s.config()
+	for _, existing := range cfg.Trunks {
 		if existing.Name == tc.Name {
 			return nil, fmt.Errorf("trunk %q already exists", tc.Name)
 		}
 	}
-	s.cfg.Trunks = append(s.cfg.Trunks, tc)
+	cfg.Trunks = append(cfg.Trunks, tc)
 	s.syncTrunksLocked()
 	return connect.NewResponse(&gobeliskv1.CreateTrunkResponse{Message: "ok"}), nil
 }
@@ -636,9 +644,12 @@ func (s *Server) UpdateTrunk(ctx context.Context, req *connect.Request[gobeliskv
 	if err := tc.Valid(); err != nil {
 		return nil, err
 	}
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
 	s.trunkMu.Lock()
 	defer s.trunkMu.Unlock()
-	for i, existing := range s.cfg.Trunks {
+	cfg := s.config()
+	for i, existing := range cfg.Trunks {
 		if existing.Name != tc.Name {
 			continue
 		}
@@ -648,7 +659,7 @@ func (s *Server) UpdateTrunk(ctx context.Context, req *connect.Request[gobeliskv
 		tc.RetrySeconds = existing.RetrySeconds
 		tc.HealthIntervalSeconds = existing.HealthIntervalSeconds
 		tc.HealthTimeoutSeconds = existing.HealthTimeoutSeconds
-		s.cfg.Trunks[i] = tc
+		cfg.Trunks[i] = tc
 		s.syncTrunksLocked()
 		return connect.NewResponse(&gobeliskv1.UpdateTrunkResponse{Message: "ok"}), nil
 	}
@@ -657,13 +668,16 @@ func (s *Server) UpdateTrunk(ctx context.Context, req *connect.Request[gobeliskv
 
 // RemoveTrunk deprovisions a trunk (stops its loops and deregisters it).
 func (s *Server) RemoveTrunk(ctx context.Context, req *connect.Request[gobeliskv1.RemoveTrunkRequest]) (*connect.Response[gobeliskv1.RemoveTrunkResponse], error) {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
 	s.trunkMu.Lock()
 	defer s.trunkMu.Unlock()
-	for i, existing := range s.cfg.Trunks {
+	cfg := s.config()
+	for i, existing := range cfg.Trunks {
 		if existing.Name != req.Msg.Name {
 			continue
 		}
-		s.cfg.Trunks = append(s.cfg.Trunks[:i], s.cfg.Trunks[i+1:]...)
+		cfg.Trunks = append(cfg.Trunks[:i], cfg.Trunks[i+1:]...)
 		s.syncTrunksLocked()
 		return connect.NewResponse(&gobeliskv1.RemoveTrunkResponse{Message: "ok"}), nil
 	}

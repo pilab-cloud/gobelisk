@@ -51,7 +51,10 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 	req := m.msg
 	callID := getHeader(req, "Call-ID")
 
-	q := s.cfg.Queue(name)
+	var q *config.QueueConfig
+	if cfg := s.config(); cfg != nil {
+		q = cfg.Queue(name)
+	}
 	if q == nil {
 		m.respond(buildResponse(req, 404, "Not Found", nil, ""))
 		return
@@ -66,6 +69,7 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 		CallerTag:     tagOf(getHeader(req, "From")),
 		CallerContact: getHeader(req, "Contact"),
 		calleeFrom:    calleeFrom,
+		extraHeaders:  m.extraHeaders,
 		From:          getHeader(req, "From"),
 		To:            name,
 		StartTime:     time.Now(),

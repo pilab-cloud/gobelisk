@@ -9,8 +9,8 @@ import (
 )
 
 func (s *Server) recordingDir() string {
-	if s.cfg != nil && s.cfg.Recording.Dir != "" {
-		return s.cfg.Recording.Dir
+	if cfg := s.config(); cfg != nil && cfg.Recording.Dir != "" {
+		return cfg.Recording.Dir
 	}
 	return "recordings"
 }

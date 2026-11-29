@@ -14,20 +14,22 @@ type parkEntry struct {
 // parkSlotFor maps a dialed number to an orbit slot, if it is inside the
 // configured park orbit.
 func (s *Server) parkSlotFor(ext string) (int, bool) {
-	if s.cfg == nil {
+	cfg := s.config()
+	if cfg == nil {
 		return 0, false
 	}
-	return s.cfg.ParkSlot(ext)
+	return cfg.ParkSlot(ext)
 }
 
 // nextFreePark returns the lowest unused orbit slot.
 func (s *Server) nextFreePark() (int, bool) {
-	if s.cfg == nil || s.cfg.Features.Park.OrbitSize <= 0 {
+	cfg := s.config()
+	if cfg == nil || cfg.Features.Park.OrbitSize <= 0 {
 		return 0, false
 	}
 	s.parkMu.Lock()
 	defer s.parkMu.Unlock()
-	for i := 0; i < s.cfg.Features.Park.OrbitSize; i++ {
+	for i := 0; i < cfg.Features.Park.OrbitSize; i++ {
 		if _, taken := s.parks[i]; !taken {
 			return i, true
 		}
@@ -53,13 +55,14 @@ func (s *Server) answerParked(m sipMsg, callID string, slot int) {
 	from := getHeader(req, "From")
 	tag := fmt.Sprintf("pk%x", time.Now().UnixNano())
 
+	cfg := s.config()
 	call := &Call{
 		CallID:        callID,
 		CallerAddr:    m.addr,
 		CallerExt:     userFromURI(from),
 		CallerTag:     tagOf(from),
 		CallerContact: getHeader(req, "Contact"),
-		CalleeExt:     s.cfg.ParkNumber(slot),
+		CalleeExt:     cfg.ParkNumber(slot),
 		CalleeAddr:    m.addr,
 		CalleeTag:     tag,
 		Answered:      true,
@@ -73,7 +76,7 @@ func (s *Server) answerParked(m sipMsg, callID string, slot int) {
 
 	s.parkMu.Lock()
 	s.parks[slot] = &parkEntry{call: call, inviteCSeq: cseqNum(req)}
-	s.parkTimers[slot] = time.AfterFunc(s.cfg.ParkTimeout(), func() {
+	s.parkTimers[slot] = time.AfterFunc(cfg.ParkTimeout(), func() {
 		s.parkExpired(slot, callID)
 	})
 	s.parkMu.Unlock()

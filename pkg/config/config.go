@@ -278,6 +278,8 @@ type Config struct {
 	CDR CDRConfig `yaml:"cdr"`
 	// Queues are call queues (ACD) entered from the dialplan (GOBELISK-42).
 	Queues []QueueConfig `yaml:"queues"`
+	// Rules configures programmable SIP rules (expr-lang).
+	Rules RulesConfig `yaml:"rules"`
 }
 
 // QueueConfig is one call queue: calls wait for an available member and are

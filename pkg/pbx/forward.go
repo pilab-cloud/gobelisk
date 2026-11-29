@@ -56,10 +56,11 @@ func (s *Server) dndEnabled(ext string) bool {
 
 // forwardConfig returns the call-forwarding rules of ext (GOBELISK-15).
 func (s *Server) forwardConfig(ext string) config.ForwardConfig {
-	if s.cfg == nil {
+	cfg := s.config()
+	if cfg == nil {
 		return config.ForwardConfig{}
 	}
-	return s.cfg.Forward(ext)
+	return cfg.Forward(ext)
 }
 
 // outboundDial picks the trunk for a dialed number (GOBELISK-21 /
@@ -76,7 +77,11 @@ func (s *Server) outboundDial(dialed string) (*trunkState, string, config.Outbou
 		st    *trunkState
 	}
 	var candidates []candidate
-	for _, r := range s.cfg.OutboundRoutes {
+	cfg := s.config()
+	if cfg == nil {
+		return nil, "", config.OutboundRoute{}, false
+	}
+	for _, r := range cfg.OutboundRoutes {
 		if !r.Match(dialed) {
 			continue
 		}
@@ -124,8 +129,10 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 		// Call queues (GOBELISK-42): the caller waits for an agent instead of
 		// needing a single registered callee.
 		if target.Type == dialplan.TargetQueue {
-			if q := s.cfg.Queue(target.Value); q != nil {
-				return &dialResult{queue: q.Name, target: target}, true
+			if cfg := s.config(); cfg != nil {
+				if q := cfg.Queue(target.Value); q != nil {
+					return &dialResult{queue: q.Name, target: target}, true
+				}
 			}
 			s.log.Warn().Str("queue", target.Value).Msg("unknown queue")
 			m.respond(buildResponse(req, 404, "Not Found", nil, ""))

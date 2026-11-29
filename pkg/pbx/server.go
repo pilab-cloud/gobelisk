@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -40,6 +41,7 @@ import (
 	"github.com/devopshaven/gobelisk/pkg/recording"
 	"github.com/devopshaven/gobelisk/pkg/ringgroup"
 	"github.com/devopshaven/gobelisk/pkg/rooms"
+	"github.com/devopshaven/gobelisk/pkg/rules"
 	"github.com/devopshaven/gobelisk/pkg/sip"
 	"github.com/devopshaven/gobelisk/pkg/sip/auth"
 	"github.com/devopshaven/gobelisk/pkg/speech"
@@ -64,6 +66,7 @@ type Server struct {
 	ivr           *ivr.Manager
 	meetingClient *meeting.Client
 	speech        speech.Engine
+	rules         atomic.Pointer[rules.Engine]
 
 	// ringState tracks round-robin / least-recent scheduling for ring groups.
 	ringState *ringgroup.State
@@ -81,7 +84,8 @@ type Server struct {
 	cdrClosed   bool
 
 	// configuration and RPC
-	cfg        *config.Config
+	cfgMu      sync.Mutex
+	cfg        atomic.Pointer[config.Config]
 	configPath string
 	rpcPort    int
 
@@ -134,11 +138,12 @@ type Server struct {
 }
 
 type sipMsg struct {
-	msg     *sip.RawMessage
-	addr    *net.UDPAddr
-	raw     []byte
-	conn    net.Conn
-	respond func(string)
+	msg          *sip.RawMessage
+	addr         *net.UDPAddr
+	raw          []byte
+	conn         net.Conn
+	respond      func(string)
+	extraHeaders map[string]string
 }
 
 // Registration holds a registered contact.
@@ -199,7 +204,8 @@ type Call struct {
 	// trunk-sourced calls, the outbound route/trunk callerid for calls that
 	// leave on a trunk. Empty = the callee leg keeps the original From.
 	// Only the user part ever changes — the dialog tag is preserved.
-	calleeFrom string
+	calleeFrom   string
+	extraHeaders map[string]string
 
 	mu       sync.Mutex
 	branches map[string]*ringBranch // top Via branch -> forked INVITE target
@@ -361,8 +367,12 @@ func WithSpeechEngine(e speech.Engine) ServerOpts {
 // WithConfig sets the server configuration.
 func WithConfig(c *config.Config) ServerOpts {
 	return func(s *Server) {
-		s.cfg = c
+		s.cfg.Store(c)
 	}
+}
+
+func (s *Server) config() *config.Config {
+	return s.cfg.Load()
 }
 
 // WithRPCPort sets the RPC listen port.
@@ -424,17 +434,26 @@ func NewServer(opts ...ServerOpts) *Server {
 	if s.ivr == nil {
 		s.ivr = ivr.NewManager()
 	}
-	if s.meetingClient == nil && s.cfg != nil && s.cfg.MeetingServiceURL != "" {
-		s.meetingClient = meeting.New(s.cfg.MeetingServiceURL)
+	cfg := s.config()
+	if s.meetingClient == nil && cfg != nil && cfg.MeetingServiceURL != "" {
+		s.meetingClient = meeting.New(cfg.MeetingServiceURL)
 	}
-	if s.cfg == nil {
-		s.cfg = config.Default()
+	if cfg == nil {
+		cfg = config.Default()
+		s.cfg.Store(cfg)
 	}
 	if s.speech == nil {
 		s.speech = speech.Noop{}
 	}
 	if s.cdrExporter == nil {
 		s.cdrExporter = cdr.Noop{}
+	}
+	if s.rules.Load() == nil && cfg != nil {
+		if eng, err := rules.Compile(cfg.Rules); err != nil {
+			s.log.Error().Err(err).Msg("failed to compile SIP rules")
+		} else {
+			s.rules.Store(eng)
+		}
 	}
 	s.seedDND()
 	s.syncTrunks()
@@ -602,8 +621,8 @@ func (s *Server) StartAPI() error {
 	s.log.Info().Msgf("management API listening on :%d (Connect, gRPC, gRPC-Web)", s.rpcPort)
 
 	cert, key, ca := "", "", ""
-	if s.cfg != nil {
-		cert, key, ca = s.cfg.Server.GRPCTLSCert, s.cfg.Server.GRPCTLSKey, s.cfg.Server.GRPCCACert
+	if cfg := s.config(); cfg != nil {
+		cert, key, ca = cfg.Server.GRPCTLSCert, cfg.Server.GRPCTLSKey, cfg.Server.GRPCCACert
 	}
 	if cert == "" || key == "" {
 		return srv.ListenAndServe()
@@ -628,10 +647,11 @@ func (s *Server) StartAPI() error {
 
 // bearerToken returns the configured management API token.
 func (s *Server) bearerToken() string {
-	if s.cfg == nil {
+	cfg := s.config()
+	if cfg == nil {
 		return ""
 	}
-	return s.cfg.Server.GRPCBearerToken
+	return cfg.Server.GRPCBearerToken
 }
 
 func (s *Server) cfgFile() string {
@@ -644,11 +664,28 @@ func (s *Server) Status(ctx context.Context, req *connect.Request[gobeliskv1.Sta
 }
 
 func (s *Server) GetConfig(ctx context.Context, req *connect.Request[gobeliskv1.GetConfigRequest]) (*connect.Response[gobeliskv1.GetConfigResponse], error) {
-	data, err := yaml.Marshal(s.cfg)
+	data, err := yaml.Marshal(s.config())
 	if err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&gobeliskv1.GetConfigResponse{Yaml: string(data)}), nil
+}
+
+func (s *Server) applyConfig(c *config.Config) error {
+	eng, err := rules.Compile(c.Rules)
+	if err != nil {
+		return err
+	}
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	s.cfg.Store(c)
+	s.rules.Store(eng)
+	s.seedDND()
+	s.syncTrunks()
+	if s.dialPlan != nil && c.DialPlan != "" {
+		dialplan.ApplyConfig(s.dialPlan, s.ivr, c.DialPlan)
+	}
+	return nil
 }
 
 func (s *Server) SetConfig(ctx context.Context, req *connect.Request[gobeliskv1.SetConfigRequest]) (*connect.Response[gobeliskv1.SetConfigResponse], error) {
@@ -656,11 +693,8 @@ func (s *Server) SetConfig(ctx context.Context, req *connect.Request[gobeliskv1.
 	if err := yaml.Unmarshal([]byte(req.Msg.Yaml), &c); err != nil {
 		return nil, err
 	}
-	s.cfg = &c
-	s.seedDND()
-	s.syncTrunks()
-	if s.dialPlan != nil && c.DialPlan != "" {
-		dialplan.ApplyConfig(s.dialPlan, s.ivr, c.DialPlan)
+	if err := s.applyConfig(&c); err != nil {
+		return nil, err
 	}
 	return connect.NewResponse(&gobeliskv1.SetConfigResponse{Message: "ok"}), nil
 }
@@ -670,41 +704,48 @@ func (s *Server) ReloadConfig(ctx context.Context, req *connect.Request[gobelisk
 	if err != nil {
 		return nil, err
 	}
-	s.cfg = c
-	s.seedDND()
-	s.syncTrunks()
-	if s.dialPlan != nil && c.DialPlan != "" {
-		dialplan.ApplyConfig(s.dialPlan, s.ivr, c.DialPlan)
+	if err := s.applyConfig(c); err != nil {
+		return nil, err
 	}
 	return connect.NewResponse(&gobeliskv1.ReloadConfigResponse{Message: "ok"}), nil
 }
 
 func (s *Server) ListUsers(ctx context.Context, req *connect.Request[gobeliskv1.ListUsersRequest]) (*connect.Response[gobeliskv1.ListUsersResponse], error) {
-	if s.cfg.Auth.Users == nil {
-		s.cfg.Auth.Users = map[string]string{}
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	cfg := s.config()
+	if cfg.Auth.Users == nil {
+		cfg.Auth.Users = map[string]string{}
 	}
-	return connect.NewResponse(&gobeliskv1.ListUsersResponse{Users: s.cfg.Auth.Users}), nil
+	return connect.NewResponse(&gobeliskv1.ListUsersResponse{Users: cfg.Auth.Users}), nil
 }
 
 func (s *Server) AddUser(ctx context.Context, req *connect.Request[gobeliskv1.AddUserRequest]) (*connect.Response[gobeliskv1.AddUserResponse], error) {
-	if s.cfg.Auth.Users == nil {
-		s.cfg.Auth.Users = map[string]string{}
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	cfg := s.config()
+	if cfg.Auth.Users == nil {
+		cfg.Auth.Users = map[string]string{}
 	}
-	s.cfg.Auth.Users[req.Msg.User] = req.Msg.Password
+	cfg.Auth.Users[req.Msg.User] = req.Msg.Password
 	return connect.NewResponse(&gobeliskv1.AddUserResponse{Message: "ok"}), nil
 }
 
 func (s *Server) RemoveUser(ctx context.Context, req *connect.Request[gobeliskv1.RemoveUserRequest]) (*connect.Response[gobeliskv1.RemoveUserResponse], error) {
-	delete(s.cfg.Auth.Users, req.Msg.User)
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	delete(s.config().Auth.Users, req.Msg.User)
 	return connect.NewResponse(&gobeliskv1.RemoveUserResponse{Message: "ok"}), nil
 }
 
 func (s *Server) GetDialPlan(ctx context.Context, req *connect.Request[gobeliskv1.GetDialPlanRequest]) (*connect.Response[gobeliskv1.GetDialPlanResponse], error) {
-	return connect.NewResponse(&gobeliskv1.GetDialPlanResponse{Text: s.cfg.DialPlan}), nil
+	return connect.NewResponse(&gobeliskv1.GetDialPlanResponse{Text: s.config().DialPlan}), nil
 }
 
 func (s *Server) SetDialPlan(ctx context.Context, req *connect.Request[gobeliskv1.SetDialPlanRequest]) (*connect.Response[gobeliskv1.SetDialPlanResponse], error) {
-	s.cfg.DialPlan = req.Msg.Text
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	s.config().DialPlan = req.Msg.Text
 	if s.dialPlan != nil {
 		dialplan.ApplyConfig(s.dialPlan, s.ivr, req.Msg.Text)
 	}
@@ -952,6 +993,9 @@ func (s *Server) readLoop(conn *net.UDPConn) {
 
 func (s *Server) handleRequest(m sipMsg) {
 	req := m.msg
+	if _, replied := s.evalRuleHook(&m, rules.HookOnRequest, "", false); replied {
+		return
+	}
 	switch req.Method {
 	case "REGISTER":
 		s.handleRegister(m)
@@ -1018,6 +1062,10 @@ func (s *Server) handleRegister(m sipMsg) {
 		return
 	}
 
+	if _, replied := s.evalRuleHook(&m, rules.HookOnRegister, ext, false); replied {
+		return
+	}
+
 	contact := getHeader(req, "Contact")
 	caddr := parseContactAddr(contact)
 	if caddr == nil {
@@ -1063,9 +1111,12 @@ func (s *Server) handleMessaging(m sipMsg) {
 	// Forward MESSAGE to recipient
 	branch := fmt.Sprintf("z9hG4bK%d", time.Now().UnixNano())
 	serverVia := fmt.Sprintf("SIP/2.0/UDP %s:%d;branch=%s", s.host, s.port, branch)
-	msg := buildRequest("MESSAGE", req.Target, req, map[string]string{
-		"Via": serverVia,
-	}, req.Body)
+	hdrs := make(map[string]string, len(m.extraHeaders)+1)
+	for k, v := range m.extraHeaders {
+		hdrs[k] = v
+	}
+	hdrs["Via"] = serverVia
+	msg := buildRequest("MESSAGE", req.Target, req, hdrs, req.Body)
 	s.sendRaw(reg.Addr, msg)
 }
 
@@ -1191,6 +1242,24 @@ func (s *Server) handleInvite(m sipMsg) {
 		inbound = true
 	}
 
+	ruleFrom := ""
+	if res, replied := s.evalRuleHook(&m, rules.HookOnRoute, dialed, inbound); replied {
+		return
+	} else {
+		if res.Destination != "" {
+			s.log.Info().
+				Str("callID", callID).
+				Str("from", dialed).
+				Str("to", res.Destination).
+				Strs("rules", res.MatchedRules).
+				Msg("on_route destination")
+			dialed = res.Destination
+		}
+		if res.CallerID != "" {
+			ruleFrom = setFromUser(getHeader(req, "From"), res.CallerID)
+		}
+	}
+
 	fromHeader := getHeader(req, "From")
 	overall := time.After(60 * time.Second)
 	hops := 0
@@ -1210,6 +1279,9 @@ routing:
 		calleeFrom := inboundFrom
 		if res.trunk != nil && res.callerID != "" {
 			calleeFrom = setFromUser(fromHeader, res.callerID)
+		}
+		if ruleFrom != "" {
+			calleeFrom = ruleFrom
 		}
 
 		if res.ringGroup != "" {
@@ -1299,9 +1371,11 @@ routing:
 		// (for example to an SFU peer that cannot reach the caller).
 		calleeBody := s.startMediaRelay(call, req.Body)
 
-		extraHeaders := map[string]string{
-			"Contact": s.serverContact(),
+		extraHeaders := make(map[string]string, len(m.extraHeaders)+4)
+		for k, v := range m.extraHeaders {
+			extraHeaders[k] = v
 		}
+		extraHeaders["Contact"] = s.serverContact()
 		// Present the manipulated caller ID to the callee leg only;
 		// responses back to the caller always mirror the caller's own
 		// request (GOBELISK-23).
@@ -1503,6 +1577,7 @@ func (s *Server) handleRingGroupInvite(m sipMsg, name, calleeFrom string) {
 		CallerTag:     tagOf(getHeader(req, "From")),
 		CallerContact: getHeader(req, "Contact"),
 		calleeFrom:    calleeFrom,
+		extraHeaders:  m.extraHeaders,
 		ringCh:        make(chan ringBranchResp, 256),
 		cancelCh:      make(chan struct{}),
 	}
@@ -1654,10 +1729,12 @@ func (s *Server) sendRingInvite(req *sip.RawMessage, call *Call, reg *Registrati
 	call.addBranch(br)
 
 	uri := fmt.Sprintf("sip:%s@%s", reg.Ext, reg.Addr.String())
-	hdrs := map[string]string{
-		"Via":     serverVia,
-		"Contact": fmt.Sprintf("<sip:server@%s:%d>", s.host, s.port),
+	hdrs := make(map[string]string, len(call.extraHeaders)+3)
+	for k, v := range call.extraHeaders {
+		hdrs[k] = v
 	}
+	hdrs["Via"] = serverVia
+	hdrs["Contact"] = fmt.Sprintf("<sip:server@%s:%d>", s.host, s.port)
 	// Forked INVITEs are callee legs: they present the manipulated caller
 	// ID like any other callee dialog (GOBELISK-23).
 	if call.calleeFrom != "" {
@@ -1928,13 +2005,14 @@ func (s *Server) markAnswered(call *Call) {
 
 // callWaitingEnabled reports whether ext accepts a second call.
 func (s *Server) callWaitingEnabled(ext string) bool {
-	return s.cfg != nil && s.cfg.CallWaitingEnabled(ext)
+	cfg := s.config()
+	return cfg != nil && cfg.CallWaitingEnabled(ext)
 }
 
 // ringTimeout is how long a ring group member rings.
 func (s *Server) ringTimeout() time.Duration {
-	if s.cfg != nil {
-		return s.cfg.RingTimeout()
+	if cfg := s.config(); cfg != nil {
+		return cfg.RingTimeout()
 	}
 	return 20 * time.Second
 }
@@ -1963,8 +2041,10 @@ func (s *Server) finishCall(c *Call) {
 			s.queueStats.abandoned(c.Queue, time.Since(c.StartTime))
 		}
 		if c.Answered {
-			if q := s.cfg.Queue(c.Queue); q != nil {
-				s.agents.startWrapUp(c.CalleeExt, q.WrapUp())
+			if cfg := s.config(); cfg != nil {
+				if q := cfg.Queue(c.Queue); q != nil {
+					s.agents.startWrapUp(c.CalleeExt, q.WrapUp())
+				}
 			}
 		}
 	}

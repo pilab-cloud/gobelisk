@@ -33,6 +33,7 @@ import (
 	"github.com/devopshaven/gobelisk/pkg/ivr"
 	"github.com/devopshaven/gobelisk/pkg/pbx"
 	"github.com/devopshaven/gobelisk/pkg/rooms"
+	"github.com/devopshaven/gobelisk/pkg/rules"
 	"github.com/devopshaven/gobelisk/pkg/sip"
 	"github.com/devopshaven/gobelisk/pkg/sip/auth"
 	"github.com/devopshaven/gobelisk/pkg/speech"
@@ -72,6 +73,11 @@ func StartServer(cmd *cobra.Command, args []string) {
 		log.Fatal().Err(err).Msg("failed to load config")
 	}
 
+	ruleEngine, err := rules.Compile(cfg.Rules)
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to compile SIP rules")
+	}
+
 	speechEngine, err := speech.New(cfg.Speech.Engine, cfg.Speech.Options)
 	if err != nil {
 		log.Fatal().Err(err).Msg("failed to initialize speech engine")
@@ -109,6 +115,7 @@ func StartServer(cmd *cobra.Command, args []string) {
 		pbx.WithConfigPath(cfgFile),
 		pbx.WithRPCPort(cfg.Server.GRPCPort),
 		pbx.WithSpeechEngine(speechEngine),
+		pbx.WithRuleEngine(ruleEngine),
 		pbx.WithCDRExporter(cdrExporter),
 	)
 	server.Start()

@@ -94,10 +94,11 @@ func (c *Call) closeMediaRelay() {
 // startRecording attaches a recorder to the relay when recording is enabled
 // (GOBELISK-48).
 func (s *Server) startRecording(call *Call, relay *media.Relay) {
-	if s.cfg == nil || !s.cfg.Recording.Enabled {
+	cfg := s.config()
+	if cfg == nil || !cfg.Recording.Enabled {
 		return
 	}
-	rec, err := recording.New(s.cfg.Recording.Dir, call.CallID)
+	rec, err := recording.New(cfg.Recording.Dir, call.CallID)
 	if err != nil {
 		s.log.Warn().Err(err).Str("callID", call.CallID).Msg("cannot start call recording")
 		return
@@ -113,13 +114,14 @@ func (s *Server) startRecording(call *Call, relay *media.Relay) {
 
 // mediaRelayEnabled reports whether SDP rewriting is configured.
 func (s *Server) mediaRelayEnabled() bool {
-	return s.cfg != nil && s.cfg.Media.Relay
+	cfg := s.config()
+	return cfg != nil && cfg.Media.Relay
 }
 
 // mediaAdvertiseIP is the address peers are told to send RTP to.
 func (s *Server) mediaAdvertiseIP() string {
-	if s.cfg != nil && s.cfg.Media.PublicIP != "" {
-		return s.cfg.Media.PublicIP
+	if cfg := s.config(); cfg != nil && cfg.Media.PublicIP != "" {
+		return cfg.Media.PublicIP
 	}
 	return localIP()
 }
@@ -141,8 +143,8 @@ func (s *Server) startMediaRelay(call *Call, callerSDP string) string {
 	}
 
 	bind := ""
-	if s.cfg != nil {
-		bind = s.cfg.Media.BindIP
+	if cfg := s.config(); cfg != nil {
+		bind = cfg.Media.BindIP
 	}
 	relay, err := media.New(bind)
 	if err != nil {
@@ -174,12 +176,13 @@ func (s *Server) startMediaRelay(call *Call, callerSDP string) string {
 // meetingBridgePeer returns the configured meeting bridge SIP peer, or nil
 // when meeting calls should route through the dialplan instead (GOBELISK-53).
 func (s *Server) meetingBridgePeer() *meeting.BridgePeer {
-	if s.cfg == nil || strings.TrimSpace(s.cfg.MeetingBridgePeer) == "" {
+	cfg := s.config()
+	if cfg == nil || strings.TrimSpace(cfg.MeetingBridgePeer) == "" {
 		return nil
 	}
-	peer, err := meeting.ParseBridgePeer(s.cfg.MeetingBridgePeer)
+	peer, err := meeting.ParseBridgePeer(cfg.MeetingBridgePeer)
 	if err != nil {
-		s.log.Warn().Err(err).Str("peer", s.cfg.MeetingBridgePeer).Msg("invalid meeting bridge peer")
+		s.log.Warn().Err(err).Str("peer", cfg.MeetingBridgePeer).Msg("invalid meeting bridge peer")
 		return nil
 	}
 	return peer

@@ -16,7 +16,11 @@ func (s *Server) inboundDestination(m sipMsg, dialed string) (string, config.Inb
 	if src == nil {
 		return "", config.InboundRoute{}, false
 	}
-	for _, r := range s.cfg.InboundRoutes {
+	cfg := s.config()
+	if cfg == nil {
+		return "", config.InboundRoute{}, false
+	}
+	for _, r := range cfg.InboundRoutes {
 		if r.Trunk != "" && r.Trunk != src.cfg.Name {
 			continue
 		}

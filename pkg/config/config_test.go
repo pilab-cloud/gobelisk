@@ -152,3 +152,36 @@ func TestQueueDefaultsAndLookup(t *testing.T) {
 		t.Error("Queue(missing) != nil")
 	}
 }
+
+func TestLoadRulesConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	data := "rules:\n" +
+		"  on_request:\n" +
+		"    - name: block-scanner\n" +
+		"      when: 'Header(\"User-Agent\") contains \"scanner\"'\n" +
+		"      reply:\n" +
+		"        code: 403\n" +
+		"        reason: Forbidden\n" +
+		"  on_route:\n" +
+		"    - name: vip\n" +
+		"      when: 'Dialed() == \"500\"'\n" +
+		"      caller_id_expr: '\"VIP-\" + FromUser()'\n" +
+		"      set_headers:\n" +
+		"        Alert-Info: \"<http://pbx.local/vip.wav>\"\n" +
+		"      destination: \"100\"\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(c.Rules.OnRequest) != 1 || c.Rules.OnRequest[0].Reply == nil || c.Rules.OnRequest[0].Reply.Code != 403 {
+		t.Fatalf("unexpected OnRequest: %+v", c.Rules.OnRequest)
+	}
+	if len(c.Rules.OnRoute) != 1 || c.Rules.OnRoute[0].Destination != "100" || !c.Rules.OnRoute[0].ShouldStop() {
+		t.Fatalf("unexpected OnRoute: %+v", c.Rules.OnRoute)
+	}
+}

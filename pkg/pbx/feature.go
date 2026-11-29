@@ -27,10 +27,11 @@ func (s *Server) seedDND() {
 	s.dndMu.Lock()
 	defer s.dndMu.Unlock()
 	s.dndOn = make(map[string]bool)
-	if s.cfg == nil {
+	cfg := s.config()
+	if cfg == nil {
 		return
 	}
-	for _, ext := range s.cfg.Features.DNDExtensions {
+	for _, ext := range cfg.Features.DNDExtensions {
 		s.dndOn[ext] = true
 	}
 }
@@ -53,10 +54,11 @@ func (s *Server) setDND(ext string, on bool) {
 // routing continues in handleInvite.
 func (s *Server) featureCode(m sipMsg, dialed string) (intercepted bool, routeTo string) {
 	req := m.msg
-	if s.cfg == nil || !s.cfg.FeatureCodesEnabled() || dialed == "" {
+	cfg := s.config()
+	if cfg == nil || !cfg.FeatureCodesEnabled() || dialed == "" {
 		return false, ""
 	}
-	fc := s.cfg.Features.FeatureCodes
+	fc := cfg.Features.FeatureCodes
 	action := ""
 	switch dialed {
 	case fc.DNDOn:
@@ -107,7 +109,7 @@ func (s *Server) featureCode(m sipMsg, dialed string) (intercepted bool, routeTo
 			return true, ""
 		}
 		s.log.Info().Str("caller", callerExt).Int("slot", slot).Msg("feature code: park")
-		return true, s.cfg.ParkNumber(slot)
+		return true, cfg.ParkNumber(slot)
 	}
 	return false, ""
 }

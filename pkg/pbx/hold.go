@@ -89,7 +89,8 @@ func (c *Call) HoldState() string {
 // holdEnabled reports whether ext may place a call on hold (GOBELISK-10
 // policy).
 func (s *Server) holdEnabled(ext string) bool {
-	return s.cfg == nil || s.cfg.HoldEnabled(ext)
+	cfg := s.config()
+	return cfg == nil || cfg.HoldEnabled(ext)
 }
 
 // serverContact is the Contact this server advertises so that both legs keep
