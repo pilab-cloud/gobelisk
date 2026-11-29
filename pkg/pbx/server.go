@@ -73,6 +73,10 @@ type Server struct {
 	// queueStats counts queue outcomes for reporting (GOBELISK-46).
 	queueStats *queueStatsRegistry
 
+	// authorizer guards the management API when configured. Nil means the
+	// legacy single bearer token (or no auth) is used.
+	authorizer ManagementAuthorizer
+
 	// cdrExporter persists call detail records when configured (GOBELISK-49).
 	// cdrMu guards the exporter and cdrClosed: a call ending while the server
 	// shuts down must not race the exporter close.
@@ -379,6 +383,20 @@ func WithCDRExporter(e cdr.Exporter) ServerOpts {
 	}
 }
 
+// ManagementAuthorizer authenticates and authorizes management calls and
+// recording downloads. *auth.Authorizer implements it.
+type ManagementAuthorizer interface {
+	Interceptors() []connect.Interceptor
+	AuthorizeHTTP(r *http.Request) error
+}
+
+// WithManagementAuthorizer installs the RBAC authorizer for the Connect API.
+func WithManagementAuthorizer(a ManagementAuthorizer) ServerOpts {
+	return func(s *Server) {
+		s.authorizer = a
+	}
+}
+
 // WithConfigPath sets the config file path for reload.
 func WithConfigPath(p string) ServerOpts {
 	return func(s *Server) {
@@ -466,6 +484,11 @@ func (s *Server) Close() error {
 	s.callMu.Unlock()
 	for _, c := range calls {
 		s.finishCall(c)
+	}
+	if closer, ok := s.authorizer.(interface{ Close() error }); ok && closer != nil {
+		if err := closer.Close(); err != nil {
+			s.log.Warn().Err(err).Msg("cannot close management authorizer")
+		}
 	}
 	s.cdrMu.Lock()
 	if s.cdrExporter != nil && !s.cdrClosed {
@@ -564,39 +587,9 @@ func (s *Server) ListenTLS(port int) error {
 // StartAPI serves the management API over Connect (which also speaks gRPC and
 // gRPC-Web on the same port) and recording downloads.
 func (s *Server) StartAPI() error {
-	mux := http.NewServeMux()
-
-	// Bearer-token auth for every management call. Connect shares one
-	// interceptor across protocols, so gRPC and Connect clients authenticate
-	// identically.
-	auth := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			if token := s.bearerToken(); token != "" {
-				if req.Header().Get("Authorization") != "Bearer "+token {
-					return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("unauthorized"))
-				}
-			}
-			return next(ctx, req)
-		}
-	})
-
-	path, handler := gobeliskv1connect.NewManagementHandler(s, connect.WithInterceptors(auth))
-	mux.Handle(path, handler)
-	mux.Handle("/recordings/", http.HandlerFunc(s.handleRecording))
-
-	// gRPC reflection so grpcurl and friends can discover the service.
-	reflector := grpcreflect.NewStaticReflector(gobeliskv1connect.ManagementName)
-	reflectPathV1, reflectHandlerV1 := grpcreflect.NewHandlerV1(reflector)
-	mux.Handle(reflectPathV1, reflectHandlerV1)
-	reflectPathV1Alpha, reflectHandlerV1Alpha := grpcreflect.NewHandlerV1Alpha(reflector)
-	mux.Handle(reflectPathV1Alpha, reflectHandlerV1Alpha)
-
-	// h2c lets gRPC clients use cleartext HTTP/2 (Connect and gRPC-Web work
-	// over HTTP/1.1 without it). TLS serves HTTP/2 natively.
-	root := h2c.NewHandler(mux, &http2.Server{})
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", s.rpcPort),
-		Handler:           root,
+		Handler:           h2c.NewHandler(s.managementMux(), &http2.Server{}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	s.log.Info().Msgf("management API listening on :%d (Connect, gRPC, gRPC-Web)", s.rpcPort)
@@ -624,6 +617,72 @@ func (s *Server) StartAPI() error {
 	}
 	srv.TLSConfig = tlsCfg
 	return srv.ListenAndServeTLS(cert, key)
+}
+
+// managementMux builds the HTTP surface: the Connect handler, recording
+// downloads and gRPC reflection.
+func (s *Server) managementMux() *http.ServeMux {
+	mux := http.NewServeMux()
+
+	var opts []connect.HandlerOption
+	switch {
+	case s.authorizer != nil:
+		opts = append(opts, connect.WithInterceptors(s.authorizer.Interceptors()...))
+	case s.bearerToken() != "":
+		opts = append(opts, connect.WithInterceptors(legacyBearerInterceptor(s.bearerToken())))
+	}
+	path, handler := gobeliskv1connect.NewManagementHandler(s, opts...)
+	mux.Handle(path, handler)
+	mux.Handle("/recordings/", s.recordingHTTPHandler())
+
+	// gRPC reflection so grpcurl and friends can discover the service.
+	reflector := grpcreflect.NewStaticReflector(gobeliskv1connect.ManagementName)
+	reflectPathV1, reflectHandlerV1 := grpcreflect.NewHandlerV1(reflector)
+	mux.Handle(reflectPathV1, reflectHandlerV1)
+	reflectPathV1Alpha, reflectHandlerV1Alpha := grpcreflect.NewHandlerV1Alpha(reflector)
+	mux.Handle(reflectPathV1Alpha, reflectHandlerV1Alpha)
+
+	return mux
+}
+
+// recordingHTTPHandler guards recording downloads with RBAC when configured,
+// or with the legacy bearer token otherwise.
+func (s *Server) recordingHTTPHandler() http.Handler {
+	download := http.HandlerFunc(s.handleRecording)
+
+	if s.authorizer != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := s.authorizer.AuthorizeHTTP(r); err != nil {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="gobelisk"`)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			download.ServeHTTP(w, r)
+		})
+	}
+	if token := s.bearerToken(); token != "" {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+token {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			download.ServeHTTP(w, r)
+		})
+	}
+	return download
+}
+
+// legacyBearerInterceptor keeps the old single-token behaviour for deployments
+// that have not configured RBAC yet.
+func legacyBearerInterceptor(token string) connect.UnaryInterceptorFunc {
+	return func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			if req.Header().Get("Authorization") != "Bearer "+token {
+				return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("unauthorized"))
+			}
+			return next(ctx, req)
+		}
+	}
 }
 
 // bearerToken returns the configured management API token.

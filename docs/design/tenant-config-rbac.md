@@ -424,6 +424,28 @@ The current `config.Config` becomes `CoreConfig`; tenant resources move to
 Tests cover the full round trip, conflicts, rollback, retention, deletion,
 validation failures and concurrent saves.
 
+`pkg/auth`:
+- Principals (user/service, groups, optional tenant restriction).
+- Built-in roles `platform-admin`, `tenant-admin`, `operator`, `viewer`,
+  `auditor`; bindings by principal id, IdP group, API token or `*`, scoped to a
+  tenant or `*`. Deny by default, wildcard-aware permission matching.
+- API tokens: `gbk_` secrets, SHA-256 at rest, prefix for display, expiry,
+  revocation, last-used tracking, 0600 YAML file, bootstrap admin.
+- OIDC/JWT: discovery + JWKS via go-oidc, configurable groups/tenant claims,
+  claim-to-principal mapping tested without a live issuer.
+- Audit log (JSONL, 0600) for allow/deny/error outcomes.
+- Connect unary and streaming interceptors mapping every RPC to a permission;
+  unmapped procedures are denied. Recording downloads use the same authorizer.
+- The SIP server installs the authorizer and keeps the old single bearer token
+  as a fallback when no RBAC is configured.
+
+Tests cover the permission matrix, tenant scoping, group/token bindings,
+tokens/expiry/revocation/persistence, bootstrap, claim mapping, audit, and a
+live Connect handler with anonymous, viewer and admin clients.
+
+Not yet tenant-scoped at the request level: no current RPC carries a tenant
+field, so bindings apply with tenant `*` until the runtime split adds it.
+
 ## 10. Phasing
 
 ### Phase 0 — Foundation (this is the first mergeable slice)
@@ -433,9 +455,9 @@ validation failures and concurrent saves.
       into `map[tenantID]*TenantRuntime`.
 - [ ] Tenant resolution at ingress; per-tenant runtime for registrations, calls,
       trunks, queues, agents, DND and parks.
-- [ ] RBAC: OIDC/JWT + API tokens, roles, bindings, Connect interceptor, audit
-      log; bootstrap admin.
-- [ ] Existing RPCs tenant-scoped and authorized.
+- [x] RBAC: OIDC/JWT + API tokens, roles, bindings, Connect interceptors,
+      audit log and bootstrap admin.
+- [ ] Existing RPCs tenant-scoped (tenant fields arrive with the runtime split).
 - No migration command (decision 6).
 
 Acceptance: two tenants with the same extension number and the same trunk name

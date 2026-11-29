@@ -22,11 +22,14 @@ THE SOFTWARE.
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/signal"
 	"path"
+	"time"
 
+	mngauth "github.com/devopshaven/gobelisk/pkg/auth"
 	"github.com/devopshaven/gobelisk/pkg/cdr"
 	"github.com/devopshaven/gobelisk/pkg/config"
 	"github.com/devopshaven/gobelisk/pkg/dialplan"
@@ -99,6 +102,43 @@ func StartServer(cmd *cobra.Command, args []string) {
 		log.Fatal().Err(err).Msg("failed to open CDR exporter")
 	}
 
+	// Management authentication: OIDC/JWT when configured, API tokens always.
+	var oidcVerifier mngauth.TokenVerifier
+	if cfg.Management.OIDC.Issuer != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		v, err := mngauth.NewOIDC(ctx, mngauth.OIDCConfig{
+			Issuer:      cfg.Management.OIDC.Issuer,
+			Audience:    cfg.Management.OIDC.Audience,
+			GroupsClaim: cfg.Management.OIDC.GroupsClaim,
+			TenantClaim: cfg.Management.OIDC.TenantClaim,
+		})
+		cancel()
+		if err != nil {
+			log.Warn().Err(err).Msg("OIDC unavailable; management API uses API tokens only")
+		} else {
+			oidcVerifier = v
+			log.Info().Str("issuer", cfg.Management.OIDC.Issuer).Msg("OIDC management authentication enabled")
+		}
+	}
+	mgmt, err := mngauth.Setup(context.Background(), mngauth.SetupOptions{
+		TokensFile:         cfg.Management.TokensFile,
+		BindingsFile:       cfg.Management.BindingsFile,
+		AdminTokenFile:     cfg.Management.AdminTokenFile,
+		AuditFile:          cfg.Management.AuditFile,
+		BootstrapPrincipal: "bootstrap-admin",
+		OIDC:               oidcVerifier,
+	})
+	if err != nil {
+		log.Fatal().Err(err).Msg("failed to initialize management auth")
+	}
+	if mgmt.Created {
+		if mgmt.AdminTokenFile != "" {
+			log.Warn().Str("file", mgmt.AdminTokenFile).Msg("bootstrap admin token written (mode 0600); rotate it after first use")
+		} else {
+			log.Warn().Str("token", mgmt.AdminTokenSecret).Msg("bootstrap admin token (shown once)")
+		}
+	}
+
 	server := pbx.NewServer(
 		pbx.WithLogger(log),
 		pbx.WithAuthenticator(authenticator),
@@ -110,6 +150,7 @@ func StartServer(cmd *cobra.Command, args []string) {
 		pbx.WithRPCPort(cfg.Server.GRPCPort),
 		pbx.WithSpeechEngine(speechEngine),
 		pbx.WithCDRExporter(cdrExporter),
+		pbx.WithManagementAuthorizer(mgmt.Authorizer),
 	)
 	server.Start()
 

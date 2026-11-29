@@ -164,6 +164,21 @@ queues: []
 #    overflow: "500"
 #    wrap_up_seconds: 15       # agent unavailable after a queue call
 
+# Management API authentication (Connect/gRPC on grpc_port).
+# OIDC/JWT is the primary mechanism; API tokens always work as a fallback for
+# automation. On first start an admin token is written to admin_token_file
+# (mode 0600) unless a token already exists.
+management:
+  oidc:
+    issuer: ""              # e.g. https://auth.example.com/realms/acme
+    audience: "gobelisk"    # expected JWT audience
+    groups_claim: "groups"
+    tenant_claim: "tenant"  # optional claim restricting a user to one tenant
+  tokens_file: "etc/gobelisk/tokens.yaml"
+  bindings_file: "etc/gobelisk/bindings.yaml"
+  admin_token_file: "etc/gobelisk/admin.token"
+  audit_file: "etc/gobelisk/audit.log"
+
 # Call detail records (GOBELISK-49). "noop" discards them; "csv" and "xml"
 # append the record of every finished call to `path`.
 cdr:

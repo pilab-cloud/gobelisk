@@ -276,6 +276,9 @@ type Config struct {
 	Security SecurityConfig `yaml:"security"`
 	// CDR configures call detail record persistence (GOBELISK-49).
 	CDR CDRConfig `yaml:"cdr"`
+	// Management configures authentication and authorization for the
+	// Connect management API.
+	Management ManagementConfig `yaml:"management"`
 	// Queues are call queues (ACD) entered from the dialplan (GOBELISK-42).
 	Queues []QueueConfig `yaml:"queues"`
 }
@@ -359,6 +362,40 @@ func (q QueueConfig) QueueRetry() time.Duration {
 		return time.Duration(q.RetrySeconds) * time.Second
 	}
 	return 10 * time.Second
+}
+
+// ManagementConfig configures the management API's authentication, role
+// bindings and audit log.
+type ManagementConfig struct {
+	// OIDC is the primary authentication. An empty issuer disables it and
+	// only API tokens authenticate.
+	OIDC OIDCConfig `yaml:"oidc"`
+	// TokensFile stores hashed API tokens (mode 0600).
+	TokensFile string `yaml:"tokens_file"`
+	// BindingsFile stores role bindings.
+	BindingsFile string `yaml:"bindings_file"`
+	// AdminTokenFile receives the bootstrap admin token on first start.
+	AdminTokenFile string `yaml:"admin_token_file"`
+	// AuditFile receives JSONL audit entries; empty disables auditing.
+	AuditFile string `yaml:"audit_file"`
+}
+
+// OIDCConfig points at the identity provider.
+type OIDCConfig struct {
+	Issuer      string `yaml:"issuer"`
+	Audience    string `yaml:"audience"`
+	GroupsClaim string `yaml:"groups_claim"`
+	TenantClaim string `yaml:"tenant_claim"`
+}
+
+// DefaultManagementConfig returns the default paths under etc/gobelisk.
+func DefaultManagementConfig() ManagementConfig {
+	return ManagementConfig{
+		TokensFile:     "etc/gobelisk/tokens.yaml",
+		BindingsFile:   "etc/gobelisk/bindings.yaml",
+		AdminTokenFile: "etc/gobelisk/admin.token",
+		AuditFile:      "etc/gobelisk/audit.log",
+	}
 }
 
 // CDRConfig selects where call detail records go. The default (noop) discards
@@ -588,7 +625,8 @@ func Default() *Config {
 				TimeoutSeconds: 300,
 			},
 		},
-		Recording: RecordingConfig{Dir: "recordings"},
+		Recording:  RecordingConfig{Dir: "recordings"},
+		Management: DefaultManagementConfig(),
 	}
 }
 
@@ -636,6 +674,9 @@ func Load(path string) (*Config, error) {
 	}
 	if err := cfg.ValidateSecurity(); err != nil {
 		return nil, err
+	}
+	if cfg.Management.OIDC.Issuer != "" && cfg.Management.OIDC.Audience == "" {
+		return nil, fmt.Errorf("management.oidc.audience is required when an issuer is set")
 	}
 	return cfg, nil
 }
