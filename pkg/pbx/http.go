@@ -8,18 +8,6 @@ import (
 	"strings"
 )
 
-// StartHTTP serves recording downloads. Management itself is gRPC-only; the
-// only HTTP surface is audio retrieval:
-//
-//	GET /recordings/             list recorded files
-//	GET /recordings/<name>.wav   download one recording
-func (s *Server) StartHTTP() error {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/recordings/", s.handleRecording)
-	s.log.Info().Msgf("management http server listening on :%d", s.httpPort)
-	return http.ListenAndServe(fmt.Sprintf(":%d", s.httpPort), mux)
-}
-
 func (s *Server) recordingDir() string {
 	if s.cfg != nil && s.cfg.Recording.Dir != "" {
 		return s.cfg.Recording.Dir
@@ -50,6 +38,12 @@ func (s *Server) handleRecording(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listRecordings(w http.ResponseWriter) {
 	entries, err := os.ReadDir(s.recordingDir())
 	if err != nil {
+		if os.IsNotExist(err) {
+			// No recordings yet: an empty list, not an error.
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

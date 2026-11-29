@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 )
 
@@ -90,7 +91,7 @@ func (c *queueCounters) addWait(d time.Duration) {
 
 // ListQueueStats returns the live per-queue SLA counters (GOBELISK-46).
 // Management is gRPC-only; this is the service method the CLI calls.
-func (s *Server) ListQueueStats(ctx context.Context, req *gobeliskv1.ListQueueStatsRequest) (*gobeliskv1.ListQueueStatsResponse, error) {
+func (s *Server) ListQueueStats(ctx context.Context, req *connect.Request[gobeliskv1.ListQueueStatsRequest]) (*connect.Response[gobeliskv1.ListQueueStatsResponse], error) {
 	snap := s.queueStats.snapshot()
 	names := make([]string, 0, len(snap))
 	for name := range snap {
@@ -112,7 +113,7 @@ func (s *Server) ListQueueStats(ctx context.Context, req *gobeliskv1.ListQueueSt
 			ServiceLevel: c.serviceLevel(),
 		})
 	}
-	return out, nil
+	return connect.NewResponse(out), nil
 }
 
 // snapshot copies the counters for a read-only report.

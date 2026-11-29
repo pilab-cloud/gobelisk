@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"connectrpc.com/connect"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -72,7 +73,7 @@ var webCmd = &cobra.Command{
 				client, conn, err := dialRPC()
 				if err == nil {
 					defer conn.Close()
-					_, _ = client.OriginateCall(withAuth(context.Background()), &gobeliskv1.OriginateCallRequest{From: req.From, To: req.To})
+					_, _ = client.OriginateCall(context.Background(), connect.NewRequest(&gobeliskv1.OriginateCallRequest{From: req.From, To: req.To}))
 				}
 			}()
 

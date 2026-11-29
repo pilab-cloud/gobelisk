@@ -22,7 +22,7 @@ Gobelisk is a free, modern, and extensible PBX server built from the ground up i
 - **🎯 Modern Architecture** - Clean, modular design that's easy to extend and maintain
 - **🔌 SIP Native** - Full RFC-compliant SIP stack built from scratch
 - **💬 Pir² Integration** - Seamless integration with Pir² meeting platform for hybrid communication
-- **🛠️ Developer Friendly** - Simple configuration, gRPC APIs, and powerful CLI tools
+- **🛠️ Developer Friendly** - Simple configuration, Connect/gRPC APIs, and powerful CLI tools
 - **🌐 Cloud Ready** - Containerized, horizontally scalable, and perfect for modern infrastructure
 - **📡 Extensible** - Plugin architecture with support for custom applications and dialplans
 
@@ -33,7 +33,7 @@ Gobelisk is a free, modern, and extensible PBX server built from the ground up i
 | **SIP Stack**               | ✅ Stable | RFC 3261 compliant SIP implementation with UDP/TCP/TLS support   |
 | **Call Routing**            | ✅ Stable | Flexible dialplan with wildcard matching and intelligent routing |
 | **IVR Menus**               | ✅ Stable | Interactive Voice Response with DTMF collection                  |
-| **Extension Management**    | ✅ Stable | Full CRUD operations via gRPC API                                |
+| **Extension Management**    | ✅ Stable | Full CRUD operations via the Connect/gRPC API                    |
 | **Room/Conference Support** | ✅ Stable | Basic conferencing with participant tracking                     |
 | **Voicemail**               | 🟡 Beta   | Voicemail infrastructure; speech via the pluggable engine         |
 | **Call Transfer**           | ✅ Stable | Attended (Replaces, RFC 3891) and blind (REFER, RFC 5589) transfer |
@@ -97,7 +97,7 @@ Gobelisk is built with a modular architecture, separating concerns for maximum f
 - **`pkg/rooms/`** - Conference room management
 - **`pkg/speech/`** - Pluggable speech-to-text / text-to-speech engine (no-op by default)
 - **`cmd/`** - CLI commands and entry points
-- **`proto/`** - gRPC API definitions
+- **`proto/`** - Connect/gRPC API definitions
 
 ### Speech engine (optional)
 

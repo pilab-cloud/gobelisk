@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"connectrpc.com/connect"
 	gobeliskv1 "github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 	"github.com/devopshaven/gobelisk/pkg/config"
 	"github.com/devopshaven/gobelisk/pkg/sip"
@@ -587,7 +588,7 @@ func protoTrunk(tc config.TrunkConfig, status trunkStatus, known bool) *gobelisk
 
 // ListTrunks returns every provisioned trunk with its live status; the
 // password is never included (GOBELISK-24 / GOBELISK-25).
-func (s *Server) ListTrunks(ctx context.Context, req *gobeliskv1.ListTrunksRequest) (*gobeliskv1.ListTrunksResponse, error) {
+func (s *Server) ListTrunks(ctx context.Context, req *connect.Request[gobeliskv1.ListTrunksRequest]) (*connect.Response[gobeliskv1.ListTrunksResponse], error) {
 	s.trunkMu.Lock()
 	defer s.trunkMu.Unlock()
 	out := make([]*gobeliskv1.Trunk, 0, len(s.cfg.Trunks))
@@ -599,16 +600,16 @@ func (s *Server) ListTrunks(ctx context.Context, req *gobeliskv1.ListTrunksReque
 		}
 		out = append(out, protoTrunk(tc, status, known))
 	}
-	return &gobeliskv1.ListTrunksResponse{Trunks: out}, nil
+	return connect.NewResponse(&gobeliskv1.ListTrunksResponse{Trunks: out}), nil
 }
 
 // CreateTrunk provisions a new trunk (runtime only: the config file remains
 // the durable store).
-func (s *Server) CreateTrunk(ctx context.Context, req *gobeliskv1.CreateTrunkRequest) (*gobeliskv1.CreateTrunkResponse, error) {
-	if req.Trunk == nil {
+func (s *Server) CreateTrunk(ctx context.Context, req *connect.Request[gobeliskv1.CreateTrunkRequest]) (*connect.Response[gobeliskv1.CreateTrunkResponse], error) {
+	if req.Msg.Trunk == nil {
 		return nil, fmt.Errorf("trunk is required")
 	}
-	tc := trunkConfigFromProto(req.Trunk)
+	tc := trunkConfigFromProto(req.Msg.Trunk)
 	if err := tc.Valid(); err != nil {
 		return nil, err
 	}
@@ -621,17 +622,17 @@ func (s *Server) CreateTrunk(ctx context.Context, req *gobeliskv1.CreateTrunkReq
 	}
 	s.cfg.Trunks = append(s.cfg.Trunks, tc)
 	s.syncTrunksLocked()
-	return &gobeliskv1.CreateTrunkResponse{Message: "ok"}, nil
+	return connect.NewResponse(&gobeliskv1.CreateTrunkResponse{Message: "ok"}), nil
 }
 
 // UpdateTrunk replaces a trunk's configuration. An empty password keeps the
 // previous one, and the retry/health tuning (not carried by the RPC) is
 // preserved.
-func (s *Server) UpdateTrunk(ctx context.Context, req *gobeliskv1.UpdateTrunkRequest) (*gobeliskv1.UpdateTrunkResponse, error) {
-	if req.Trunk == nil {
+func (s *Server) UpdateTrunk(ctx context.Context, req *connect.Request[gobeliskv1.UpdateTrunkRequest]) (*connect.Response[gobeliskv1.UpdateTrunkResponse], error) {
+	if req.Msg.Trunk == nil {
 		return nil, fmt.Errorf("trunk is required")
 	}
-	tc := trunkConfigFromProto(req.Trunk)
+	tc := trunkConfigFromProto(req.Msg.Trunk)
 	if err := tc.Valid(); err != nil {
 		return nil, err
 	}
@@ -649,24 +650,24 @@ func (s *Server) UpdateTrunk(ctx context.Context, req *gobeliskv1.UpdateTrunkReq
 		tc.HealthTimeoutSeconds = existing.HealthTimeoutSeconds
 		s.cfg.Trunks[i] = tc
 		s.syncTrunksLocked()
-		return &gobeliskv1.UpdateTrunkResponse{Message: "ok"}, nil
+		return connect.NewResponse(&gobeliskv1.UpdateTrunkResponse{Message: "ok"}), nil
 	}
 	return nil, fmt.Errorf("trunk %q not found", tc.Name)
 }
 
 // RemoveTrunk deprovisions a trunk (stops its loops and deregisters it).
-func (s *Server) RemoveTrunk(ctx context.Context, req *gobeliskv1.RemoveTrunkRequest) (*gobeliskv1.RemoveTrunkResponse, error) {
+func (s *Server) RemoveTrunk(ctx context.Context, req *connect.Request[gobeliskv1.RemoveTrunkRequest]) (*connect.Response[gobeliskv1.RemoveTrunkResponse], error) {
 	s.trunkMu.Lock()
 	defer s.trunkMu.Unlock()
 	for i, existing := range s.cfg.Trunks {
-		if existing.Name != req.Name {
+		if existing.Name != req.Msg.Name {
 			continue
 		}
 		s.cfg.Trunks = append(s.cfg.Trunks[:i], s.cfg.Trunks[i+1:]...)
 		s.syncTrunksLocked()
-		return &gobeliskv1.RemoveTrunkResponse{Message: "ok"}, nil
+		return connect.NewResponse(&gobeliskv1.RemoveTrunkResponse{Message: "ok"}), nil
 	}
-	return nil, fmt.Errorf("trunk %q not found", req.Name)
+	return nil, fmt.Errorf("trunk %q not found", req.Msg.Name)
 }
 
 func trunkConfigFromProto(t *gobeliskv1.Trunk) config.TrunkConfig {

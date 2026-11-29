@@ -1,6 +1,7 @@
 package pbx
 
 import (
+	"connectrpc.com/connect"
 	"context"
 	"fmt"
 	"net"
@@ -167,14 +168,14 @@ func TestTrunkRegistersWithDigestChallenge(t *testing.T) {
 	}
 
 	// The password never leaves the server.
-	list, err := server.ListTrunks(context.Background(), &gobeliskv1.ListTrunksRequest{})
+	list, err := server.ListTrunks(context.Background(), connect.NewRequest(&gobeliskv1.ListTrunksRequest{}))
 	if err != nil {
 		t.Fatalf("ListTrunks: %v", err)
 	}
-	if len(list.Trunks) != 1 {
-		t.Fatalf("ListTrunks len = %d, want 1", len(list.Trunks))
+	if len(list.Msg.Trunks) != 1 {
+		t.Fatalf("ListTrunks len = %d, want 1", len(list.Msg.Trunks))
 	}
-	got := list.Trunks[0]
+	got := list.Msg.Trunks[0]
 	if got.Password != "" {
 		t.Errorf("ListTrunks leaked the password: %q", got.Password)
 	}
@@ -300,47 +301,47 @@ func TestTrunkProvisioningRPC(t *testing.T) {
 	server, _ := startTrunkServer(t, config.Default())
 
 	// A disabled PSTN trunk: provisioned, no registration attempted.
-	if _, err := server.CreateTrunk(ctx, &gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
+	if _, err := server.CreateTrunk(ctx, connect.NewRequest(&gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
 		Name: "pstn1", Type: "pstn", Host: "127.0.0.1", Port: int32(registrar.addr.Port),
 		Username: "gw", Password: "x", Enabled: false,
-	}}); err != nil {
+	}})); err != nil {
 		t.Fatalf("CreateTrunk(pstn): %v", err)
 	}
 	// An IAX trunk: provisioned, protocol not implemented -> unsupported.
-	if _, err := server.CreateTrunk(ctx, &gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
+	if _, err := server.CreateTrunk(ctx, connect.NewRequest(&gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
 		Name: "iax1", Type: "iax", Enabled: true,
-	}}); err != nil {
+	}})); err != nil {
 		t.Fatalf("CreateTrunk(iax): %v", err)
 	}
 	// A SIP trunk provisioned over RPC registers immediately.
-	if _, err := server.CreateTrunk(ctx, &gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
+	if _, err := server.CreateTrunk(ctx, connect.NewRequest(&gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
 		Name: "gw", Type: "sip", Host: "127.0.0.1", Port: int32(registrar.addr.Port),
 		Username: "gw", Password: "secret", Enabled: true,
-	}}); err != nil {
+	}})); err != nil {
 		t.Fatalf("CreateTrunk(sip): %v", err)
 	}
 
 	// Duplicates are rejected.
-	if _, err := server.CreateTrunk(ctx, &gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
+	if _, err := server.CreateTrunk(ctx, connect.NewRequest(&gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
 		Name: "gw", Type: "sip", Host: "127.0.0.1", Enabled: true,
-	}}); err == nil {
+	}})); err == nil {
 		t.Error("duplicate trunk create succeeded")
 	}
 	// Unknown types are rejected.
-	if _, err := server.CreateTrunk(ctx, &gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
+	if _, err := server.CreateTrunk(ctx, connect.NewRequest(&gobeliskv1.CreateTrunkRequest{Trunk: &gobeliskv1.Trunk{
 		Name: "weird", Type: "mgcp", Host: "127.0.0.1", Enabled: true,
-	}}); err == nil {
+	}})); err == nil {
 		t.Error("unknown trunk type accepted")
 	}
 
 	waitTrunk(t, server, "gw", TrunkStateRegistered, 5*time.Second)
 
-	list, err := server.ListTrunks(ctx, &gobeliskv1.ListTrunksRequest{})
+	list, err := server.ListTrunks(ctx, connect.NewRequest(&gobeliskv1.ListTrunksRequest{}))
 	if err != nil {
 		t.Fatalf("ListTrunks: %v", err)
 	}
 	byName := map[string]*gobeliskv1.Trunk{}
-	for _, tr := range list.Trunks {
+	for _, tr := range list.Msg.Trunks {
 		byName[tr.Name] = tr
 	}
 	if got := byName["pstn1"]; got == nil || got.Type != "pstn" || got.State != TrunkStateDisabled {
@@ -354,15 +355,15 @@ func TestTrunkProvisioningRPC(t *testing.T) {
 	}
 
 	// Update applies (and re-registers with the changed config).
-	if _, err := server.UpdateTrunk(ctx, &gobeliskv1.UpdateTrunkRequest{Trunk: &gobeliskv1.Trunk{
+	if _, err := server.UpdateTrunk(ctx, connect.NewRequest(&gobeliskv1.UpdateTrunkRequest{Trunk: &gobeliskv1.Trunk{
 		Name: "gw", Type: "sip", Host: "127.0.0.1", Port: int32(registrar.addr.Port),
 		Username: "gw", Enabled: true, Callerid: "Sales",
-	}}); err != nil {
+	}})); err != nil {
 		t.Fatalf("UpdateTrunk: %v", err)
 	}
 	waitTrunk(t, server, "gw", TrunkStateRegistered, 5*time.Second)
-	list, _ = server.ListTrunks(ctx, &gobeliskv1.ListTrunksRequest{})
-	for _, tr := range list.Trunks {
+	list, _ = server.ListTrunks(ctx, connect.NewRequest(&gobeliskv1.ListTrunksRequest{}))
+	for _, tr := range list.Msg.Trunks {
 		if tr.Name == "gw" && tr.Callerid != "Sales" {
 			t.Errorf("callerid not updated: %q", tr.Callerid)
 		}
@@ -372,11 +373,11 @@ func TestTrunkProvisioningRPC(t *testing.T) {
 	}
 
 	// Remove stops and forgets the trunk.
-	if _, err := server.RemoveTrunk(ctx, &gobeliskv1.RemoveTrunkRequest{Name: "gw"}); err != nil {
+	if _, err := server.RemoveTrunk(ctx, connect.NewRequest(&gobeliskv1.RemoveTrunkRequest{Name: "gw"})); err != nil {
 		t.Fatalf("RemoveTrunk: %v", err)
 	}
 	waitTrunkGone(t, server, "gw", 3*time.Second)
-	if _, err := server.RemoveTrunk(ctx, &gobeliskv1.RemoveTrunkRequest{Name: "nope"}); err == nil {
+	if _, err := server.RemoveTrunk(ctx, connect.NewRequest(&gobeliskv1.RemoveTrunkRequest{Name: "nope"})); err == nil {
 		t.Error("removing an unknown trunk succeeded")
 	}
 }

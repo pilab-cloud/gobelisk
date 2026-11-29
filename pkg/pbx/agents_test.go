@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 	"github.com/devopshaven/gobelisk/pkg/config"
 )
@@ -120,18 +122,18 @@ func TestQueueStatsCountOutcomes(t *testing.T) {
 	caller2.expect("SIP/2.0 200", 2*time.Second)
 	waitNoCall(t, srv, "stats-abandoned")
 
-	resp, err := srv.ListQueueStats(context.Background(), &gobeliskv1.ListQueueStatsRequest{})
+	resp, err := srv.ListQueueStats(context.Background(), connect.NewRequest(&gobeliskv1.ListQueueStatsRequest{}))
 	if err != nil {
 		t.Fatalf("ListQueueStats: %v", err)
 	}
 	var stats *gobeliskv1.QueueStats
-	for _, q := range resp.Queues {
+	for _, q := range resp.Msg.Queues {
 		if q.Name == "support" {
 			stats = q
 		}
 	}
 	if stats == nil {
-		t.Fatalf("support stats missing: %v", resp.Queues)
+		t.Fatalf("support stats missing: %v", resp.Msg.Queues)
 	}
 	if stats.Offered != 2 {
 		t.Errorf("offered = %d, want 2", stats.Offered)

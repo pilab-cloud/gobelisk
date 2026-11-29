@@ -117,13 +117,8 @@ func StartServer(cmd *cobra.Command, args []string) {
 	go server.ListenTCP(cfg.Server.TCPPort)
 	go server.ListenTLS(cfg.Server.TLSPort)
 	go func() {
-		if err := server.StartRPC(); err != nil {
-			log.Error().Err(err).Msg("rpc server error")
-		}
-	}()
-	go func() {
-		if err := server.StartHTTP(); err != nil {
-			log.Error().Err(err).Msg("management http server error")
+		if err := server.StartAPI(); err != nil {
+			log.Error().Err(err).Msg("management API error")
 		}
 	}()
 

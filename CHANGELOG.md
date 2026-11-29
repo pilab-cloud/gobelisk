@@ -42,8 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `wrap_up_seconds`, with per-queue SLA counters served by the
   `ListQueueStats` gRPC method (`gobelisk manage queues stats`)
   (GOBELISK-43/45/46).
-- Recording downloads over HTTP on `/recordings/` (`server.http_port`);
-  management stays gRPC-only (GOBELISK-48).
+- Management API moved from google.golang.org/grpc to ConnectRPC: one
+  server port speaks Connect, gRPC (h2c/TLS) and gRPC-Web, with gRPC
+  reflection, bearer auth and the same generated protobuf service. The CLI
+  uses the Connect client. Recording downloads are served from the same port
+  under `/recordings/` (the separate `http_port` is gone).
 - `pkg/report` + `gobelisk report`: totals, answer rate and average
   durations, broken down by extension, trunk, queue and direction; `cdr.ReadCSV`
   reads the exported CDR file back (GOBELISK-50).

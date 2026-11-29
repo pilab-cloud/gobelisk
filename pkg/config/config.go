@@ -17,10 +17,11 @@ type ServerConfig struct {
 	TCPPort int    `yaml:"tcp_port"`
 	TLSPort int    `yaml:"tls_port"`
 
+	// GRPCPort is the management API port: Connect, gRPC, gRPC-Web and the
+	// recording download endpoint all share it.
 	GRPCPort int `yaml:"grpc_port"`
-	// HTTPPort serves recording downloads (GOBELISK-48); management is
-	// gRPC-only. Defaults to grpc_port+1.
-	HTTPPort        int    `yaml:"http_port"`
+	// GRPCTLSCert/GRPCTLSKey enable TLS on the management API; GRPCCACert
+	// turns it into mutual TLS. GRPCBearerToken guards every call.
 	GRPCTLSCert     string `yaml:"grpc_tls_cert"`
 	GRPCTLSKey      string `yaml:"grpc_tls_key"`
 	GRPCCACert      string `yaml:"grpc_ca_cert"`
@@ -632,9 +633,6 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Server.TLSPort == 0 {
 		cfg.Server.TLSPort = 15061
-	}
-	if cfg.Server.HTTPPort == 0 {
-		cfg.Server.HTTPPort = cfg.Server.GRPCPort + 1
 	}
 	if err := cfg.ValidateSecurity(); err != nil {
 		return nil, err

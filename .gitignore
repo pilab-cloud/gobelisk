@@ -5,7 +5,7 @@ uas_*_messages.log
 .vscode/
 
 # Build artifacts
-gobelisk
+/gobelisk
 dist/
 *.exe
 *.dll

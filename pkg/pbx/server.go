@@ -13,6 +13,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
@@ -20,12 +21,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
+	"connectrpc.com/connect"
+	"connectrpc.com/grpcreflect"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/h2c"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/reflection"
+	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
+	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1/gobeliskv1connect"
 
 	"github.com/devopshaven/gobelisk/pkg/cdr"
 	"github.com/devopshaven/gobelisk/pkg/config"
@@ -49,8 +51,6 @@ const ReadBufferSize = 65535
 
 // Server represents a SIP server.
 type Server struct {
-	gobeliskv1.UnimplementedManagementServer
-
 	conn *net.UDPConn
 
 	// server identity
@@ -84,7 +84,6 @@ type Server struct {
 	cfg        *config.Config
 	configPath string
 	rpcPort    int
-	httpPort   int
 
 	// server logger
 	log zerolog.Logger
@@ -380,13 +379,6 @@ func WithCDRExporter(e cdr.Exporter) ServerOpts {
 	}
 }
 
-// WithHTTPPort sets the recordings HTTP port.
-func WithHTTPPort(p int) ServerOpts {
-	return func(s *Server) {
-		s.httpPort = p
-	}
-}
-
 // WithConfigPath sets the config file path for reload.
 func WithConfigPath(p string) ServerOpts {
 	return func(s *Server) {
@@ -448,12 +440,6 @@ func NewServer(opts ...ServerOpts) *Server {
 	s.syncTrunks()
 	if s.rpcPort == 0 {
 		s.rpcPort = 8080
-	}
-	if s.httpPort == 0 && s.cfg != nil {
-		s.httpPort = s.cfg.Server.HTTPPort
-	}
-	if s.httpPort == 0 {
-		s.httpPort = s.rpcPort + 1
 	}
 
 	return s
@@ -575,81 +561,99 @@ func (s *Server) ListenTLS(port int) error {
 	}
 }
 
-// StartRPC starts the gRPC management server.
-func (s *Server) StartRPC() error {
-	// Unary interceptor for bearer token auth
-	unaryInterceptor := func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
-		if s.cfg != nil && s.cfg.Server.GRPCBearerToken != "" {
-			md, ok := metadata.FromIncomingContext(ctx)
-			if !ok {
-				return nil, fmt.Errorf("missing metadata")
+// StartAPI serves the management API over Connect (which also speaks gRPC and
+// gRPC-Web on the same port) and recording downloads.
+func (s *Server) StartAPI() error {
+	mux := http.NewServeMux()
+
+	// Bearer-token auth for every management call. Connect shares one
+	// interceptor across protocols, so gRPC and Connect clients authenticate
+	// identically.
+	auth := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			if token := s.bearerToken(); token != "" {
+				if req.Header().Get("Authorization") != "Bearer "+token {
+					return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("unauthorized"))
+				}
 			}
-			auths := md.Get("authorization")
-			if len(auths) == 0 || auths[0] != "Bearer "+s.cfg.Server.GRPCBearerToken {
-				return nil, fmt.Errorf("unauthorized")
-			}
+			return next(ctx, req)
 		}
-		return handler(ctx, req)
+	})
+
+	path, handler := gobeliskv1connect.NewManagementHandler(s, connect.WithInterceptors(auth))
+	mux.Handle(path, handler)
+	mux.Handle("/recordings/", http.HandlerFunc(s.handleRecording))
+
+	// gRPC reflection so grpcurl and friends can discover the service.
+	reflector := grpcreflect.NewStaticReflector(gobeliskv1connect.ManagementName)
+	reflectPathV1, reflectHandlerV1 := grpcreflect.NewHandlerV1(reflector)
+	mux.Handle(reflectPathV1, reflectHandlerV1)
+	reflectPathV1Alpha, reflectHandlerV1Alpha := grpcreflect.NewHandlerV1Alpha(reflector)
+	mux.Handle(reflectPathV1Alpha, reflectHandlerV1Alpha)
+
+	// h2c lets gRPC clients use cleartext HTTP/2 (Connect and gRPC-Web work
+	// over HTTP/1.1 without it). TLS serves HTTP/2 natively.
+	root := h2c.NewHandler(mux, &http2.Server{})
+	srv := &http.Server{
+		Addr:              fmt.Sprintf(":%d", s.rpcPort),
+		Handler:           root,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	s.log.Info().Msgf("management API listening on :%d (Connect, gRPC, gRPC-Web)", s.rpcPort)
+
+	cert, key, ca := "", "", ""
+	if s.cfg != nil {
+		cert, key, ca = s.cfg.Server.GRPCTLSCert, s.cfg.Server.GRPCTLSKey, s.cfg.Server.GRPCCACert
+	}
+	if cert == "" || key == "" {
+		return srv.ListenAndServe()
 	}
 
-	opts := []grpc.ServerOption{
-		grpc.UnaryInterceptor(unaryInterceptor),
-	}
-
-	// mTLS / TLS
-	if s.cfg != nil && s.cfg.Server.GRPCTLSCert != "" && s.cfg.Server.GRPCTLSKey != "" {
-		cert, err := tls.LoadX509KeyPair(s.cfg.Server.GRPCTLSCert, s.cfg.Server.GRPCTLSKey)
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if ca != "" {
+		pem, err := os.ReadFile(ca)
 		if err != nil {
 			return err
 		}
-		tlsCfg := &tls.Config{Certificates: []tls.Certificate{cert}}
-		if s.cfg.Server.GRPCCACert != "" {
-			ca, err := os.ReadFile(s.cfg.Server.GRPCCACert)
-			if err != nil {
-				return err
-			}
-			pool := x509.NewCertPool()
-			pool.AppendCertsFromPEM(ca)
-			tlsCfg.ClientCAs = pool
-			tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return fmt.Errorf("no certificates in %s", ca)
 		}
-		creds := credentials.NewTLS(tlsCfg)
-		opts = append(opts, grpc.Creds(creds))
+		tlsCfg.ClientCAs = pool
+		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
 	}
-
-	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", s.rpcPort))
-	if err != nil {
-		return err
-	}
-	grpcServer := grpc.NewServer(opts...)
-	gobeliskv1.RegisterManagementServer(grpcServer, s)
-	reflection.Register(grpcServer)
-	s.log.Info().Msgf("gRPC server listening on :%d", s.rpcPort)
-	return grpcServer.Serve(lis)
+	srv.TLSConfig = tlsCfg
+	return srv.ListenAndServeTLS(cert, key)
 }
 
-func (s *Server) mustEmbedUnimplementedManagementServer() {}
+// bearerToken returns the configured management API token.
+func (s *Server) bearerToken() string {
+	if s.cfg == nil {
+		return ""
+	}
+	return s.cfg.Server.GRPCBearerToken
+}
 
 func (s *Server) cfgFile() string {
 	return s.configPath
 }
 
 // gRPC Management implementation
-func (s *Server) Status(ctx context.Context, req *gobeliskv1.StatusRequest) (*gobeliskv1.StatusResponse, error) {
-	return &gobeliskv1.StatusResponse{Host: s.host, Port: int32(s.port)}, nil
+func (s *Server) Status(ctx context.Context, req *connect.Request[gobeliskv1.StatusRequest]) (*connect.Response[gobeliskv1.StatusResponse], error) {
+	return connect.NewResponse(&gobeliskv1.StatusResponse{Host: s.host, Port: int32(s.port)}), nil
 }
 
-func (s *Server) GetConfig(ctx context.Context, req *gobeliskv1.GetConfigRequest) (*gobeliskv1.GetConfigResponse, error) {
+func (s *Server) GetConfig(ctx context.Context, req *connect.Request[gobeliskv1.GetConfigRequest]) (*connect.Response[gobeliskv1.GetConfigResponse], error) {
 	data, err := yaml.Marshal(s.cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &gobeliskv1.GetConfigResponse{Yaml: string(data)}, nil
+	return connect.NewResponse(&gobeliskv1.GetConfigResponse{Yaml: string(data)}), nil
 }
 
-func (s *Server) SetConfig(ctx context.Context, req *gobeliskv1.SetConfigRequest) (*gobeliskv1.SetConfigResponse, error) {
+func (s *Server) SetConfig(ctx context.Context, req *connect.Request[gobeliskv1.SetConfigRequest]) (*connect.Response[gobeliskv1.SetConfigResponse], error) {
 	var c config.Config
-	if err := yaml.Unmarshal([]byte(req.Yaml), &c); err != nil {
+	if err := yaml.Unmarshal([]byte(req.Msg.Yaml), &c); err != nil {
 		return nil, err
 	}
 	s.cfg = &c
@@ -658,10 +662,10 @@ func (s *Server) SetConfig(ctx context.Context, req *gobeliskv1.SetConfigRequest
 	if s.dialPlan != nil && c.DialPlan != "" {
 		dialplan.ApplyConfig(s.dialPlan, s.ivr, c.DialPlan)
 	}
-	return &gobeliskv1.SetConfigResponse{Message: "ok"}, nil
+	return connect.NewResponse(&gobeliskv1.SetConfigResponse{Message: "ok"}), nil
 }
 
-func (s *Server) ReloadConfig(ctx context.Context, req *gobeliskv1.ReloadConfigRequest) (*gobeliskv1.ReloadConfigResponse, error) {
+func (s *Server) ReloadConfig(ctx context.Context, req *connect.Request[gobeliskv1.ReloadConfigRequest]) (*connect.Response[gobeliskv1.ReloadConfigResponse], error) {
 	c, err := config.Load(s.configPath)
 	if err != nil {
 		return nil, err
@@ -672,152 +676,152 @@ func (s *Server) ReloadConfig(ctx context.Context, req *gobeliskv1.ReloadConfigR
 	if s.dialPlan != nil && c.DialPlan != "" {
 		dialplan.ApplyConfig(s.dialPlan, s.ivr, c.DialPlan)
 	}
-	return &gobeliskv1.ReloadConfigResponse{Message: "ok"}, nil
+	return connect.NewResponse(&gobeliskv1.ReloadConfigResponse{Message: "ok"}), nil
 }
 
-func (s *Server) ListUsers(ctx context.Context, req *gobeliskv1.ListUsersRequest) (*gobeliskv1.ListUsersResponse, error) {
+func (s *Server) ListUsers(ctx context.Context, req *connect.Request[gobeliskv1.ListUsersRequest]) (*connect.Response[gobeliskv1.ListUsersResponse], error) {
 	if s.cfg.Auth.Users == nil {
 		s.cfg.Auth.Users = map[string]string{}
 	}
-	return &gobeliskv1.ListUsersResponse{Users: s.cfg.Auth.Users}, nil
+	return connect.NewResponse(&gobeliskv1.ListUsersResponse{Users: s.cfg.Auth.Users}), nil
 }
 
-func (s *Server) AddUser(ctx context.Context, req *gobeliskv1.AddUserRequest) (*gobeliskv1.AddUserResponse, error) {
+func (s *Server) AddUser(ctx context.Context, req *connect.Request[gobeliskv1.AddUserRequest]) (*connect.Response[gobeliskv1.AddUserResponse], error) {
 	if s.cfg.Auth.Users == nil {
 		s.cfg.Auth.Users = map[string]string{}
 	}
-	s.cfg.Auth.Users[req.User] = req.Password
-	return &gobeliskv1.AddUserResponse{Message: "ok"}, nil
+	s.cfg.Auth.Users[req.Msg.User] = req.Msg.Password
+	return connect.NewResponse(&gobeliskv1.AddUserResponse{Message: "ok"}), nil
 }
 
-func (s *Server) RemoveUser(ctx context.Context, req *gobeliskv1.RemoveUserRequest) (*gobeliskv1.RemoveUserResponse, error) {
-	delete(s.cfg.Auth.Users, req.User)
-	return &gobeliskv1.RemoveUserResponse{Message: "ok"}, nil
+func (s *Server) RemoveUser(ctx context.Context, req *connect.Request[gobeliskv1.RemoveUserRequest]) (*connect.Response[gobeliskv1.RemoveUserResponse], error) {
+	delete(s.cfg.Auth.Users, req.Msg.User)
+	return connect.NewResponse(&gobeliskv1.RemoveUserResponse{Message: "ok"}), nil
 }
 
-func (s *Server) GetDialPlan(ctx context.Context, req *gobeliskv1.GetDialPlanRequest) (*gobeliskv1.GetDialPlanResponse, error) {
-	return &gobeliskv1.GetDialPlanResponse{Text: s.cfg.DialPlan}, nil
+func (s *Server) GetDialPlan(ctx context.Context, req *connect.Request[gobeliskv1.GetDialPlanRequest]) (*connect.Response[gobeliskv1.GetDialPlanResponse], error) {
+	return connect.NewResponse(&gobeliskv1.GetDialPlanResponse{Text: s.cfg.DialPlan}), nil
 }
 
-func (s *Server) SetDialPlan(ctx context.Context, req *gobeliskv1.SetDialPlanRequest) (*gobeliskv1.SetDialPlanResponse, error) {
-	s.cfg.DialPlan = req.Text
+func (s *Server) SetDialPlan(ctx context.Context, req *connect.Request[gobeliskv1.SetDialPlanRequest]) (*connect.Response[gobeliskv1.SetDialPlanResponse], error) {
+	s.cfg.DialPlan = req.Msg.Text
 	if s.dialPlan != nil {
-		dialplan.ApplyConfig(s.dialPlan, s.ivr, req.Text)
+		dialplan.ApplyConfig(s.dialPlan, s.ivr, req.Msg.Text)
 	}
-	return &gobeliskv1.SetDialPlanResponse{Message: "ok"}, nil
+	return connect.NewResponse(&gobeliskv1.SetDialPlanResponse{Message: "ok"}), nil
 }
 
-func (s *Server) RemoveExtension(ctx context.Context, req *gobeliskv1.RemoveExtensionRequest) (*gobeliskv1.RemoveExtensionResponse, error) {
+func (s *Server) RemoveExtension(ctx context.Context, req *connect.Request[gobeliskv1.RemoveExtensionRequest]) (*connect.Response[gobeliskv1.RemoveExtensionResponse], error) {
 	s.regMu.Lock()
 	defer s.regMu.Unlock()
-	delete(s.regs, req.Extension)
-	return &gobeliskv1.RemoveExtensionResponse{Message: "ok"}, nil
+	delete(s.regs, req.Msg.Extension)
+	return connect.NewResponse(&gobeliskv1.RemoveExtensionResponse{Message: "ok"}), nil
 }
 
-func (s *Server) ListRooms(ctx context.Context, req *gobeliskv1.ListRoomsRequest) (*gobeliskv1.ListRoomsResponse, error) {
-	return &gobeliskv1.ListRoomsResponse{Rooms: s.rooms.List()}, nil
+func (s *Server) ListRooms(ctx context.Context, req *connect.Request[gobeliskv1.ListRoomsRequest]) (*connect.Response[gobeliskv1.ListRoomsResponse], error) {
+	return connect.NewResponse(&gobeliskv1.ListRoomsResponse{Rooms: s.rooms.List()}), nil
 }
 
-func (s *Server) CreateRoom(ctx context.Context, req *gobeliskv1.CreateRoomRequest) (*gobeliskv1.CreateRoomResponse, error) {
-	s.rooms.Join(req.Name, "system")
-	return &gobeliskv1.CreateRoomResponse{Message: "ok"}, nil
+func (s *Server) CreateRoom(ctx context.Context, req *connect.Request[gobeliskv1.CreateRoomRequest]) (*connect.Response[gobeliskv1.CreateRoomResponse], error) {
+	s.rooms.Join(req.Msg.Name, "system")
+	return connect.NewResponse(&gobeliskv1.CreateRoomResponse{Message: "ok"}), nil
 }
 
-func (s *Server) RemoveRoom(ctx context.Context, req *gobeliskv1.RemoveRoomRequest) (*gobeliskv1.RemoveRoomResponse, error) {
+func (s *Server) RemoveRoom(ctx context.Context, req *connect.Request[gobeliskv1.RemoveRoomRequest]) (*connect.Response[gobeliskv1.RemoveRoomResponse], error) {
 	// no delete method; leave as no-op
-	return &gobeliskv1.RemoveRoomResponse{Message: "ok"}, nil
+	return connect.NewResponse(&gobeliskv1.RemoveRoomResponse{Message: "ok"}), nil
 }
 
-func (s *Server) ListMeetings(ctx context.Context, req *gobeliskv1.ListMeetingsRequest) (*gobeliskv1.ListMeetingsResponse, error) {
+func (s *Server) ListMeetings(ctx context.Context, req *connect.Request[gobeliskv1.ListMeetingsRequest]) (*connect.Response[gobeliskv1.ListMeetingsResponse], error) {
 	out := make(map[string]string)
 	for k, v := range s.dialPlan.Meetings {
 		out[k] = v
 	}
-	return &gobeliskv1.ListMeetingsResponse{Meetings: out}, nil
+	return connect.NewResponse(&gobeliskv1.ListMeetingsResponse{Meetings: out}), nil
 }
 
-func (s *Server) CreateMeeting(ctx context.Context, req *gobeliskv1.CreateMeetingRequest) (*gobeliskv1.CreateMeetingResponse, error) {
-	s.dialPlan.Meetings[req.Name] = req.Extension
-	return &gobeliskv1.CreateMeetingResponse{Message: "ok"}, nil
+func (s *Server) CreateMeeting(ctx context.Context, req *connect.Request[gobeliskv1.CreateMeetingRequest]) (*connect.Response[gobeliskv1.CreateMeetingResponse], error) {
+	s.dialPlan.Meetings[req.Msg.Name] = req.Msg.Extension
+	return connect.NewResponse(&gobeliskv1.CreateMeetingResponse{Message: "ok"}), nil
 }
 
-func (s *Server) RemoveMeeting(ctx context.Context, req *gobeliskv1.RemoveMeetingRequest) (*gobeliskv1.RemoveMeetingResponse, error) {
-	delete(s.dialPlan.Meetings, req.Name)
-	return &gobeliskv1.RemoveMeetingResponse{Message: "ok"}, nil
+func (s *Server) RemoveMeeting(ctx context.Context, req *connect.Request[gobeliskv1.RemoveMeetingRequest]) (*connect.Response[gobeliskv1.RemoveMeetingResponse], error) {
+	delete(s.dialPlan.Meetings, req.Msg.Name)
+	return connect.NewResponse(&gobeliskv1.RemoveMeetingResponse{Message: "ok"}), nil
 }
 
-func (s *Server) GetExtension(ctx context.Context, req *gobeliskv1.GetExtensionRequest) (*gobeliskv1.GetExtensionResponse, error) {
+func (s *Server) GetExtension(ctx context.Context, req *connect.Request[gobeliskv1.GetExtensionRequest]) (*connect.Response[gobeliskv1.GetExtensionResponse], error) {
 	s.regMu.Lock()
 	defer s.regMu.Unlock()
-	reg, ok := s.regs[req.Extension]
+	reg, ok := s.regs[req.Msg.Extension]
 	if !ok {
-		return nil, fmt.Errorf("not found")
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("not found"))
 	}
-	return &gobeliskv1.GetExtensionResponse{Contact: reg.ContactURI}, nil
+	return connect.NewResponse(&gobeliskv1.GetExtensionResponse{Contact: reg.ContactURI}), nil
 }
 
-func (s *Server) CreateExtension(ctx context.Context, req *gobeliskv1.CreateExtensionRequest) (*gobeliskv1.CreateExtensionResponse, error) {
+func (s *Server) CreateExtension(ctx context.Context, req *connect.Request[gobeliskv1.CreateExtensionRequest]) (*connect.Response[gobeliskv1.CreateExtensionResponse], error) {
 	s.regMu.Lock()
 	defer s.regMu.Unlock()
-	s.regs[req.Extension] = &Registration{Ext: req.Extension, ContactURI: req.Contact, Addr: nil, Expires: time.Now().Add(365 * 24 * time.Hour)}
-	return &gobeliskv1.CreateExtensionResponse{Message: "ok"}, nil
+	s.regs[req.Msg.Extension] = &Registration{Ext: req.Msg.Extension, ContactURI: req.Msg.Contact, Addr: nil, Expires: time.Now().Add(365 * 24 * time.Hour)}
+	return connect.NewResponse(&gobeliskv1.CreateExtensionResponse{Message: "ok"}), nil
 }
 
-func (s *Server) UpdateExtension(ctx context.Context, req *gobeliskv1.UpdateExtensionRequest) (*gobeliskv1.UpdateExtensionResponse, error) {
+func (s *Server) UpdateExtension(ctx context.Context, req *connect.Request[gobeliskv1.UpdateExtensionRequest]) (*connect.Response[gobeliskv1.UpdateExtensionResponse], error) {
 	s.regMu.Lock()
 	defer s.regMu.Unlock()
-	if reg, ok := s.regs[req.Extension]; ok {
-		reg.ContactURI = req.Contact
+	if reg, ok := s.regs[req.Msg.Extension]; ok {
+		reg.ContactURI = req.Msg.Contact
 	} else {
-		s.regs[req.Extension] = &Registration{Ext: req.Extension, ContactURI: req.Contact, Expires: time.Now().Add(365 * 24 * time.Hour)}
+		s.regs[req.Msg.Extension] = &Registration{Ext: req.Msg.Extension, ContactURI: req.Msg.Contact, Expires: time.Now().Add(365 * 24 * time.Hour)}
 	}
-	return &gobeliskv1.UpdateExtensionResponse{Message: "ok"}, nil
+	return connect.NewResponse(&gobeliskv1.UpdateExtensionResponse{Message: "ok"}), nil
 }
 
-func (s *Server) ListExtensions(ctx context.Context, req *gobeliskv1.ListExtensionsRequest) (*gobeliskv1.ListExtensionsResponse, error) {
+func (s *Server) ListExtensions(ctx context.Context, req *connect.Request[gobeliskv1.ListExtensionsRequest]) (*connect.Response[gobeliskv1.ListExtensionsResponse], error) {
 	s.regMu.Lock()
 	defer s.regMu.Unlock()
 	out := make(map[string]string)
 	for ext, reg := range s.regs {
 		out[ext] = reg.ContactURI
 	}
-	return &gobeliskv1.ListExtensionsResponse{Extensions: out}, nil
+	return connect.NewResponse(&gobeliskv1.ListExtensionsResponse{Extensions: out}), nil
 }
 
-func (s *Server) OriginateCall(ctx context.Context, req *gobeliskv1.OriginateCallRequest) (*gobeliskv1.OriginateCallResponse, error) {
-	reg := s.getReg(req.To)
+func (s *Server) OriginateCall(ctx context.Context, req *connect.Request[gobeliskv1.OriginateCallRequest]) (*connect.Response[gobeliskv1.OriginateCallResponse], error) {
+	reg := s.getReg(req.Msg.To)
 	if reg == nil {
-		return nil, fmt.Errorf("callee not registered")
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("callee not registered"))
 	}
 	// build a minimal INVITE
 	body := "v=0\r\no=server 1 1 IN IP4 " + s.host + "\r\ns=-\r\nc=IN IP4 " + s.host + "\r\nt=0 0\r\nm=audio 5004 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n"
 	msg := fmt.Sprintf("INVITE sip:%s SIP/2.0\r\nVia: SIP/2.0/UDP %s:%d;branch=z9hG4bK%d\r\nFrom: <sip:%s@%s>;tag=server\r\nTo: <sip:%s@%s>\r\nCall-ID: %d@%s\r\nCSeq: 1 INVITE\r\nContact: <sip:server@%s:%d>\r\nContent-Type: application/sdp\r\nContent-Length: %d\r\n\r\n%s",
-		req.To, s.host, s.port, time.Now().UnixNano(), req.From, s.host, req.To, s.host, time.Now().UnixNano(), s.host, s.host, s.port, len(body), body)
+		req.Msg.To, s.host, s.port, time.Now().UnixNano(), req.Msg.From, s.host, req.Msg.To, s.host, time.Now().UnixNano(), s.host, s.host, s.port, len(body), body)
 	s.sendRaw(reg.Addr, msg)
-	return &gobeliskv1.OriginateCallResponse{Message: "ok"}, nil
+	return connect.NewResponse(&gobeliskv1.OriginateCallResponse{Message: "ok"}), nil
 }
 
-func (s *Server) GeneratePrompt(ctx context.Context, req *gobeliskv1.GeneratePromptRequest) (*gobeliskv1.GeneratePromptResponse, error) {
-	voice := req.Voice
+func (s *Server) GeneratePrompt(ctx context.Context, req *connect.Request[gobeliskv1.GeneratePromptRequest]) (*connect.Response[gobeliskv1.GeneratePromptResponse], error) {
+	voice := req.Msg.Voice
 	if voice == "" {
 		voice = "anna"
 	}
-	out := req.OutputPath
+	out := req.Msg.OutputPath
 	if out == "" {
 		out = "/tmp/prompt.wav"
 	}
-	if err := s.speech.Synthesize(req.Text, out, voice); err != nil {
+	if err := s.speech.Synthesize(req.Msg.Text, out, voice); err != nil {
 		return nil, err
 	}
-	return &gobeliskv1.GeneratePromptResponse{Path: out}, nil
+	return connect.NewResponse(&gobeliskv1.GeneratePromptResponse{Path: out}), nil
 }
 
-func (s *Server) TranscribeAudio(ctx context.Context, req *gobeliskv1.TranscribeAudioRequest) (*gobeliskv1.TranscribeAudioResponse, error) {
+func (s *Server) TranscribeAudio(ctx context.Context, req *connect.Request[gobeliskv1.TranscribeAudioRequest]) (*connect.Response[gobeliskv1.TranscribeAudioResponse], error) {
 	// Convert to 16kHz if needed
-	tmp := req.AudioPath + ".16k.wav"
-	if err := exec.Command("ffmpeg", "-y", "-i", req.AudioPath, "-ar", "16000", "-ac", "1", tmp).Run(); err != nil {
+	tmp := req.Msg.AudioPath + ".16k.wav"
+	if err := exec.Command("ffmpeg", "-y", "-i", req.Msg.AudioPath, "-ar", "16000", "-ac", "1", tmp).Run(); err != nil {
 		s.log.Warn().Err(err).Msg("ffmpeg conversion failed")
-		tmp = req.AudioPath
+		tmp = req.Msg.AudioPath
 	}
 	text, err := s.speech.Transcribe(tmp)
 	if err != nil {
@@ -826,17 +830,17 @@ func (s *Server) TranscribeAudio(ctx context.Context, req *gobeliskv1.Transcribe
 	if err != nil {
 		return nil, err
 	}
-	return &gobeliskv1.TranscribeAudioResponse{Text: text}, nil
+	return connect.NewResponse(&gobeliskv1.TranscribeAudioResponse{Text: text}), nil
 }
 
-func (s *Server) ListCalls(ctx context.Context, req *gobeliskv1.ListCallsRequest) (*gobeliskv1.ListCallsResponse, error) {
+func (s *Server) ListCalls(ctx context.Context, req *connect.Request[gobeliskv1.ListCallsRequest]) (*connect.Response[gobeliskv1.ListCallsResponse], error) {
 	s.callMu.Lock()
 	defer s.callMu.Unlock()
 	ids := make([]string, 0, len(s.calls))
 	for id := range s.calls {
 		ids = append(ids, id)
 	}
-	return &gobeliskv1.ListCallsResponse{CallIds: ids}, nil
+	return connect.NewResponse(&gobeliskv1.ListCallsResponse{CallIds: ids}), nil
 }
 
 func (s *Server) handleTCPConn(conn net.Conn, tlsMode bool) {

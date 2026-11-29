@@ -6,10 +6,9 @@ server:
   udp_port: 15060
   tcp_port: 15060
   tls_port: 15061
+  # Management API: Connect, gRPC, gRPC-Web and recording downloads
+  # (/recordings/) all share this port.
   grpc_port: 9090
-  # Recording downloads (/recordings/). Management is gRPC-only.
-  # Defaults to grpc_port+1.
-  http_port: 9091
 
 auth:
   type: "none"
