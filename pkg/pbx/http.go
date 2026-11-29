@@ -8,15 +8,13 @@ import (
 	"strings"
 )
 
-// StartHTTP serves the JSON-RPC management endpoint and recording downloads.
-// It complements gRPC with a surface a browser or script can use directly:
+// StartHTTP serves recording downloads. Management itself is gRPC-only; the
+// only HTTP surface is audio retrieval:
 //
-//	POST /rpc                     JSON-RPC (status, config.get, queues.stats, ...)
-//	GET  /recordings/             list recorded files
-//	GET  /recordings/<name>.wav   download one recording
+//	GET /recordings/             list recorded files
+//	GET /recordings/<name>.wav   download one recording
 func (s *Server) StartHTTP() error {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/rpc", s.handleRPC)
 	mux.HandleFunc("/recordings/", s.handleRecording)
 	s.log.Info().Msgf("management http server listening on :%d", s.httpPort)
 	return http.ListenAndServe(fmt.Sprintf(":%d", s.httpPort), mux)

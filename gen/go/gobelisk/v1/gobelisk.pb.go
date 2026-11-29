@@ -1789,6 +1789,186 @@ func (x *Trunk) GetAlert() string {
 	return ""
 }
 
+type ListQueueStatsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListQueueStatsRequest) Reset() {
+	*x = ListQueueStatsRequest{}
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListQueueStatsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListQueueStatsRequest) ProtoMessage() {}
+
+func (x *ListQueueStatsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListQueueStatsRequest.ProtoReflect.Descriptor instead.
+func (*ListQueueStatsRequest) Descriptor() ([]byte, []int) {
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{37}
+}
+
+type QueueStats struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Offered       uint64                 `protobuf:"varint,2,opt,name=offered,proto3" json:"offered,omitempty"`
+	Answered      uint64                 `protobuf:"varint,3,opt,name=answered,proto3" json:"answered,omitempty"`
+	Abandoned     uint64                 `protobuf:"varint,4,opt,name=abandoned,proto3" json:"abandoned,omitempty"`
+	Overflowed    uint64                 `protobuf:"varint,5,opt,name=overflowed,proto3" json:"overflowed,omitempty"`
+	TotalWaitMs   uint64                 `protobuf:"varint,6,opt,name=total_wait_ms,json=totalWaitMs,proto3" json:"total_wait_ms,omitempty"`
+	MaxWaitMs     uint64                 `protobuf:"varint,7,opt,name=max_wait_ms,json=maxWaitMs,proto3" json:"max_wait_ms,omitempty"`
+	ServiceLevel  float64                `protobuf:"fixed64,8,opt,name=service_level,json=serviceLevel,proto3" json:"service_level,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueueStats) Reset() {
+	*x = QueueStats{}
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueueStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueueStats) ProtoMessage() {}
+
+func (x *QueueStats) ProtoReflect() protoreflect.Message {
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueueStats.ProtoReflect.Descriptor instead.
+func (*QueueStats) Descriptor() ([]byte, []int) {
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *QueueStats) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QueueStats) GetOffered() uint64 {
+	if x != nil {
+		return x.Offered
+	}
+	return 0
+}
+
+func (x *QueueStats) GetAnswered() uint64 {
+	if x != nil {
+		return x.Answered
+	}
+	return 0
+}
+
+func (x *QueueStats) GetAbandoned() uint64 {
+	if x != nil {
+		return x.Abandoned
+	}
+	return 0
+}
+
+func (x *QueueStats) GetOverflowed() uint64 {
+	if x != nil {
+		return x.Overflowed
+	}
+	return 0
+}
+
+func (x *QueueStats) GetTotalWaitMs() uint64 {
+	if x != nil {
+		return x.TotalWaitMs
+	}
+	return 0
+}
+
+func (x *QueueStats) GetMaxWaitMs() uint64 {
+	if x != nil {
+		return x.MaxWaitMs
+	}
+	return 0
+}
+
+func (x *QueueStats) GetServiceLevel() float64 {
+	if x != nil {
+		return x.ServiceLevel
+	}
+	return 0
+}
+
+type ListQueueStatsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Queues        []*QueueStats          `protobuf:"bytes,1,rep,name=queues,proto3" json:"queues,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListQueueStatsResponse) Reset() {
+	*x = ListQueueStatsResponse{}
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListQueueStatsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListQueueStatsResponse) ProtoMessage() {}
+
+func (x *ListQueueStatsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListQueueStatsResponse.ProtoReflect.Descriptor instead.
+func (*ListQueueStatsResponse) Descriptor() ([]byte, []int) {
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *ListQueueStatsResponse) GetQueues() []*QueueStats {
+	if x != nil {
+		return x.Queues
+	}
+	return nil
+}
+
 type ListTrunksRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1797,7 +1977,7 @@ type ListTrunksRequest struct {
 
 func (x *ListTrunksRequest) Reset() {
 	*x = ListTrunksRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[37]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1809,7 +1989,7 @@ func (x *ListTrunksRequest) String() string {
 func (*ListTrunksRequest) ProtoMessage() {}
 
 func (x *ListTrunksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[37]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1822,7 +2002,7 @@ func (x *ListTrunksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTrunksRequest.ProtoReflect.Descriptor instead.
 func (*ListTrunksRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{37}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{40}
 }
 
 type ListTrunksResponse struct {
@@ -1834,7 +2014,7 @@ type ListTrunksResponse struct {
 
 func (x *ListTrunksResponse) Reset() {
 	*x = ListTrunksResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[38]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1846,7 +2026,7 @@ func (x *ListTrunksResponse) String() string {
 func (*ListTrunksResponse) ProtoMessage() {}
 
 func (x *ListTrunksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[38]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1859,7 +2039,7 @@ func (x *ListTrunksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTrunksResponse.ProtoReflect.Descriptor instead.
 func (*ListTrunksResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{38}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListTrunksResponse) GetTrunks() []*Trunk {
@@ -1878,7 +2058,7 @@ type CreateTrunkRequest struct {
 
 func (x *CreateTrunkRequest) Reset() {
 	*x = CreateTrunkRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[39]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1890,7 +2070,7 @@ func (x *CreateTrunkRequest) String() string {
 func (*CreateTrunkRequest) ProtoMessage() {}
 
 func (x *CreateTrunkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[39]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1903,7 +2083,7 @@ func (x *CreateTrunkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTrunkRequest.ProtoReflect.Descriptor instead.
 func (*CreateTrunkRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{39}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *CreateTrunkRequest) GetTrunk() *Trunk {
@@ -1922,7 +2102,7 @@ type CreateTrunkResponse struct {
 
 func (x *CreateTrunkResponse) Reset() {
 	*x = CreateTrunkResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[40]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1934,7 +2114,7 @@ func (x *CreateTrunkResponse) String() string {
 func (*CreateTrunkResponse) ProtoMessage() {}
 
 func (x *CreateTrunkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[40]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1947,7 +2127,7 @@ func (x *CreateTrunkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTrunkResponse.ProtoReflect.Descriptor instead.
 func (*CreateTrunkResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{40}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *CreateTrunkResponse) GetMessage() string {
@@ -1966,7 +2146,7 @@ type UpdateTrunkRequest struct {
 
 func (x *UpdateTrunkRequest) Reset() {
 	*x = UpdateTrunkRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[41]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1978,7 +2158,7 @@ func (x *UpdateTrunkRequest) String() string {
 func (*UpdateTrunkRequest) ProtoMessage() {}
 
 func (x *UpdateTrunkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[41]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1991,7 +2171,7 @@ func (x *UpdateTrunkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTrunkRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTrunkRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{41}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *UpdateTrunkRequest) GetTrunk() *Trunk {
@@ -2010,7 +2190,7 @@ type UpdateTrunkResponse struct {
 
 func (x *UpdateTrunkResponse) Reset() {
 	*x = UpdateTrunkResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[42]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2022,7 +2202,7 @@ func (x *UpdateTrunkResponse) String() string {
 func (*UpdateTrunkResponse) ProtoMessage() {}
 
 func (x *UpdateTrunkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[42]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2035,7 +2215,7 @@ func (x *UpdateTrunkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTrunkResponse.ProtoReflect.Descriptor instead.
 func (*UpdateTrunkResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{42}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *UpdateTrunkResponse) GetMessage() string {
@@ -2054,7 +2234,7 @@ type RemoveTrunkRequest struct {
 
 func (x *RemoveTrunkRequest) Reset() {
 	*x = RemoveTrunkRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[43]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2066,7 +2246,7 @@ func (x *RemoveTrunkRequest) String() string {
 func (*RemoveTrunkRequest) ProtoMessage() {}
 
 func (x *RemoveTrunkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[43]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2079,7 +2259,7 @@ func (x *RemoveTrunkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTrunkRequest.ProtoReflect.Descriptor instead.
 func (*RemoveTrunkRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{43}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *RemoveTrunkRequest) GetName() string {
@@ -2098,7 +2278,7 @@ type RemoveTrunkResponse struct {
 
 func (x *RemoveTrunkResponse) Reset() {
 	*x = RemoveTrunkResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[44]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2110,7 +2290,7 @@ func (x *RemoveTrunkResponse) String() string {
 func (*RemoveTrunkResponse) ProtoMessage() {}
 
 func (x *RemoveTrunkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[44]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2123,7 +2303,7 @@ func (x *RemoveTrunkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTrunkResponse.ProtoReflect.Descriptor instead.
 func (*RemoveTrunkResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{44}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RemoveTrunkResponse) GetMessage() string {
@@ -2141,7 +2321,7 @@ type ListRoomsRequest struct {
 
 func (x *ListRoomsRequest) Reset() {
 	*x = ListRoomsRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[45]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2153,7 +2333,7 @@ func (x *ListRoomsRequest) String() string {
 func (*ListRoomsRequest) ProtoMessage() {}
 
 func (x *ListRoomsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[45]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2166,7 +2346,7 @@ func (x *ListRoomsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoomsRequest.ProtoReflect.Descriptor instead.
 func (*ListRoomsRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{45}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{48}
 }
 
 type ListRoomsResponse struct {
@@ -2178,7 +2358,7 @@ type ListRoomsResponse struct {
 
 func (x *ListRoomsResponse) Reset() {
 	*x = ListRoomsResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[46]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2190,7 +2370,7 @@ func (x *ListRoomsResponse) String() string {
 func (*ListRoomsResponse) ProtoMessage() {}
 
 func (x *ListRoomsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[46]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2203,7 +2383,7 @@ func (x *ListRoomsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoomsResponse.ProtoReflect.Descriptor instead.
 func (*ListRoomsResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{46}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ListRoomsResponse) GetRooms() []string {
@@ -2222,7 +2402,7 @@ type CreateRoomRequest struct {
 
 func (x *CreateRoomRequest) Reset() {
 	*x = CreateRoomRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[47]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2234,7 +2414,7 @@ func (x *CreateRoomRequest) String() string {
 func (*CreateRoomRequest) ProtoMessage() {}
 
 func (x *CreateRoomRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[47]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2247,7 +2427,7 @@ func (x *CreateRoomRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoomRequest.ProtoReflect.Descriptor instead.
 func (*CreateRoomRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{47}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *CreateRoomRequest) GetName() string {
@@ -2266,7 +2446,7 @@ type CreateRoomResponse struct {
 
 func (x *CreateRoomResponse) Reset() {
 	*x = CreateRoomResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[48]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2278,7 +2458,7 @@ func (x *CreateRoomResponse) String() string {
 func (*CreateRoomResponse) ProtoMessage() {}
 
 func (x *CreateRoomResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[48]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2291,7 +2471,7 @@ func (x *CreateRoomResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoomResponse.ProtoReflect.Descriptor instead.
 func (*CreateRoomResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{48}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *CreateRoomResponse) GetMessage() string {
@@ -2310,7 +2490,7 @@ type RemoveRoomRequest struct {
 
 func (x *RemoveRoomRequest) Reset() {
 	*x = RemoveRoomRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[49]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2322,7 +2502,7 @@ func (x *RemoveRoomRequest) String() string {
 func (*RemoveRoomRequest) ProtoMessage() {}
 
 func (x *RemoveRoomRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[49]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2335,7 +2515,7 @@ func (x *RemoveRoomRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRoomRequest.ProtoReflect.Descriptor instead.
 func (*RemoveRoomRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{49}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *RemoveRoomRequest) GetName() string {
@@ -2354,7 +2534,7 @@ type RemoveRoomResponse struct {
 
 func (x *RemoveRoomResponse) Reset() {
 	*x = RemoveRoomResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[50]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2366,7 +2546,7 @@ func (x *RemoveRoomResponse) String() string {
 func (*RemoveRoomResponse) ProtoMessage() {}
 
 func (x *RemoveRoomResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[50]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2379,7 +2559,7 @@ func (x *RemoveRoomResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRoomResponse.ProtoReflect.Descriptor instead.
 func (*RemoveRoomResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{50}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *RemoveRoomResponse) GetMessage() string {
@@ -2397,7 +2577,7 @@ type ListMeetingsRequest struct {
 
 func (x *ListMeetingsRequest) Reset() {
 	*x = ListMeetingsRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[51]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2409,7 +2589,7 @@ func (x *ListMeetingsRequest) String() string {
 func (*ListMeetingsRequest) ProtoMessage() {}
 
 func (x *ListMeetingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[51]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2422,7 +2602,7 @@ func (x *ListMeetingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMeetingsRequest.ProtoReflect.Descriptor instead.
 func (*ListMeetingsRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{51}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{54}
 }
 
 type ListMeetingsResponse struct {
@@ -2434,7 +2614,7 @@ type ListMeetingsResponse struct {
 
 func (x *ListMeetingsResponse) Reset() {
 	*x = ListMeetingsResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[52]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2446,7 +2626,7 @@ func (x *ListMeetingsResponse) String() string {
 func (*ListMeetingsResponse) ProtoMessage() {}
 
 func (x *ListMeetingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[52]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2459,7 +2639,7 @@ func (x *ListMeetingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMeetingsResponse.ProtoReflect.Descriptor instead.
 func (*ListMeetingsResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{52}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ListMeetingsResponse) GetMeetings() map[string]string {
@@ -2479,7 +2659,7 @@ type CreateMeetingRequest struct {
 
 func (x *CreateMeetingRequest) Reset() {
 	*x = CreateMeetingRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[53]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2491,7 +2671,7 @@ func (x *CreateMeetingRequest) String() string {
 func (*CreateMeetingRequest) ProtoMessage() {}
 
 func (x *CreateMeetingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[53]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2504,7 +2684,7 @@ func (x *CreateMeetingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMeetingRequest.ProtoReflect.Descriptor instead.
 func (*CreateMeetingRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{53}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *CreateMeetingRequest) GetName() string {
@@ -2530,7 +2710,7 @@ type CreateMeetingResponse struct {
 
 func (x *CreateMeetingResponse) Reset() {
 	*x = CreateMeetingResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[54]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2542,7 +2722,7 @@ func (x *CreateMeetingResponse) String() string {
 func (*CreateMeetingResponse) ProtoMessage() {}
 
 func (x *CreateMeetingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[54]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2555,7 +2735,7 @@ func (x *CreateMeetingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMeetingResponse.ProtoReflect.Descriptor instead.
 func (*CreateMeetingResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{54}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *CreateMeetingResponse) GetMessage() string {
@@ -2574,7 +2754,7 @@ type RemoveMeetingRequest struct {
 
 func (x *RemoveMeetingRequest) Reset() {
 	*x = RemoveMeetingRequest{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[55]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2586,7 +2766,7 @@ func (x *RemoveMeetingRequest) String() string {
 func (*RemoveMeetingRequest) ProtoMessage() {}
 
 func (x *RemoveMeetingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[55]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2599,7 +2779,7 @@ func (x *RemoveMeetingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveMeetingRequest.ProtoReflect.Descriptor instead.
 func (*RemoveMeetingRequest) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{55}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *RemoveMeetingRequest) GetName() string {
@@ -2618,7 +2798,7 @@ type RemoveMeetingResponse struct {
 
 func (x *RemoveMeetingResponse) Reset() {
 	*x = RemoveMeetingResponse{}
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[56]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2630,7 +2810,7 @@ func (x *RemoveMeetingResponse) String() string {
 func (*RemoveMeetingResponse) ProtoMessage() {}
 
 func (x *RemoveMeetingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[56]
+	mi := &file_gobelisk_v1_gobelisk_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2643,7 +2823,7 @@ func (x *RemoveMeetingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveMeetingResponse.ProtoReflect.Descriptor instead.
 func (*RemoveMeetingResponse) Descriptor() ([]byte, []int) {
-	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{56}
+	return file_gobelisk_v1_gobelisk_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *RemoveMeetingResponse) GetMessage() string {
@@ -2762,7 +2942,22 @@ const file_gobelisk_v1_gobelisk_proto_rawDesc = "" +
 	"\x14consecutive_failures\x18\x10 \x01(\x05R\x13consecutiveFailures\x12\x1d\n" +
 	"\n" +
 	"last_error\x18\x11 \x01(\tR\tlastError\x12\x14\n" +
-	"\x05alert\x18\x12 \x01(\tR\x05alert\"\x13\n" +
+	"\x05alert\x18\x12 \x01(\tR\x05alert\"\x17\n" +
+	"\x15ListQueueStatsRequest\"\xfd\x01\n" +
+	"\n" +
+	"QueueStats\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\aoffered\x18\x02 \x01(\x04R\aoffered\x12\x1a\n" +
+	"\banswered\x18\x03 \x01(\x04R\banswered\x12\x1c\n" +
+	"\tabandoned\x18\x04 \x01(\x04R\tabandoned\x12\x1e\n" +
+	"\n" +
+	"overflowed\x18\x05 \x01(\x04R\n" +
+	"overflowed\x12\"\n" +
+	"\rtotal_wait_ms\x18\x06 \x01(\x04R\vtotalWaitMs\x12\x1e\n" +
+	"\vmax_wait_ms\x18\a \x01(\x04R\tmaxWaitMs\x12#\n" +
+	"\rservice_level\x18\b \x01(\x01R\fserviceLevel\"I\n" +
+	"\x16ListQueueStatsResponse\x12/\n" +
+	"\x06queues\x18\x01 \x03(\v2\x17.gobelisk.v1.QueueStatsR\x06queues\"\x13\n" +
 	"\x11ListTrunksRequest\"@\n" +
 	"\x12ListTrunksResponse\x12*\n" +
 	"\x06trunks\x18\x01 \x03(\v2\x12.gobelisk.v1.TrunkR\x06trunks\">\n" +
@@ -2803,7 +2998,7 @@ const file_gobelisk_v1_gobelisk_proto_rawDesc = "" +
 	"\x14RemoveMeetingRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"1\n" +
 	"\x15RemoveMeetingResponse\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage2\x9c\x12\n" +
+	"\amessage\x18\x01 \x01(\tR\amessage2\xf7\x12\n" +
 	"\n" +
 	"Management\x12A\n" +
 	"\x06Status\x12\x1a.gobelisk.v1.StatusRequest\x1a\x1b.gobelisk.v1.StatusResponse\x12J\n" +
@@ -2824,7 +3019,8 @@ const file_gobelisk_v1_gobelisk_proto_rawDesc = "" +
 	"\fGetExtension\x12 .gobelisk.v1.GetExtensionRequest\x1a!.gobelisk.v1.GetExtensionResponse\x12\\\n" +
 	"\x0fCreateExtension\x12#.gobelisk.v1.CreateExtensionRequest\x1a$.gobelisk.v1.CreateExtensionResponse\x12\\\n" +
 	"\x0fUpdateExtension\x12#.gobelisk.v1.UpdateExtensionRequest\x1a$.gobelisk.v1.UpdateExtensionResponse\x12\\\n" +
-	"\x0fRemoveExtension\x12#.gobelisk.v1.RemoveExtensionRequest\x1a$.gobelisk.v1.RemoveExtensionResponse\x12M\n" +
+	"\x0fRemoveExtension\x12#.gobelisk.v1.RemoveExtensionRequest\x1a$.gobelisk.v1.RemoveExtensionResponse\x12Y\n" +
+	"\x0eListQueueStats\x12\".gobelisk.v1.ListQueueStatsRequest\x1a#.gobelisk.v1.ListQueueStatsResponse\x12M\n" +
 	"\n" +
 	"ListTrunks\x12\x1e.gobelisk.v1.ListTrunksRequest\x1a\x1f.gobelisk.v1.ListTrunksResponse\x12P\n" +
 	"\vCreateTrunk\x12\x1f.gobelisk.v1.CreateTrunkRequest\x1a .gobelisk.v1.CreateTrunkResponse\x12P\n" +
@@ -2851,7 +3047,7 @@ func file_gobelisk_v1_gobelisk_proto_rawDescGZIP() []byte {
 	return file_gobelisk_v1_gobelisk_proto_rawDescData
 }
 
-var file_gobelisk_v1_gobelisk_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
+var file_gobelisk_v1_gobelisk_proto_msgTypes = make([]protoimpl.MessageInfo, 63)
 var file_gobelisk_v1_gobelisk_proto_goTypes = []any{
 	(*StatusRequest)(nil),           // 0: gobelisk.v1.StatusRequest
 	(*StatusResponse)(nil),          // 1: gobelisk.v1.StatusResponse
@@ -2890,98 +3086,104 @@ var file_gobelisk_v1_gobelisk_proto_goTypes = []any{
 	(*UpdateExtensionRequest)(nil),  // 34: gobelisk.v1.UpdateExtensionRequest
 	(*UpdateExtensionResponse)(nil), // 35: gobelisk.v1.UpdateExtensionResponse
 	(*Trunk)(nil),                   // 36: gobelisk.v1.Trunk
-	(*ListTrunksRequest)(nil),       // 37: gobelisk.v1.ListTrunksRequest
-	(*ListTrunksResponse)(nil),      // 38: gobelisk.v1.ListTrunksResponse
-	(*CreateTrunkRequest)(nil),      // 39: gobelisk.v1.CreateTrunkRequest
-	(*CreateTrunkResponse)(nil),     // 40: gobelisk.v1.CreateTrunkResponse
-	(*UpdateTrunkRequest)(nil),      // 41: gobelisk.v1.UpdateTrunkRequest
-	(*UpdateTrunkResponse)(nil),     // 42: gobelisk.v1.UpdateTrunkResponse
-	(*RemoveTrunkRequest)(nil),      // 43: gobelisk.v1.RemoveTrunkRequest
-	(*RemoveTrunkResponse)(nil),     // 44: gobelisk.v1.RemoveTrunkResponse
-	(*ListRoomsRequest)(nil),        // 45: gobelisk.v1.ListRoomsRequest
-	(*ListRoomsResponse)(nil),       // 46: gobelisk.v1.ListRoomsResponse
-	(*CreateRoomRequest)(nil),       // 47: gobelisk.v1.CreateRoomRequest
-	(*CreateRoomResponse)(nil),      // 48: gobelisk.v1.CreateRoomResponse
-	(*RemoveRoomRequest)(nil),       // 49: gobelisk.v1.RemoveRoomRequest
-	(*RemoveRoomResponse)(nil),      // 50: gobelisk.v1.RemoveRoomResponse
-	(*ListMeetingsRequest)(nil),     // 51: gobelisk.v1.ListMeetingsRequest
-	(*ListMeetingsResponse)(nil),    // 52: gobelisk.v1.ListMeetingsResponse
-	(*CreateMeetingRequest)(nil),    // 53: gobelisk.v1.CreateMeetingRequest
-	(*CreateMeetingResponse)(nil),   // 54: gobelisk.v1.CreateMeetingResponse
-	(*RemoveMeetingRequest)(nil),    // 55: gobelisk.v1.RemoveMeetingRequest
-	(*RemoveMeetingResponse)(nil),   // 56: gobelisk.v1.RemoveMeetingResponse
-	nil,                             // 57: gobelisk.v1.ListUsersResponse.UsersEntry
-	nil,                             // 58: gobelisk.v1.ListExtensionsResponse.ExtensionsEntry
-	nil,                             // 59: gobelisk.v1.ListMeetingsResponse.MeetingsEntry
+	(*ListQueueStatsRequest)(nil),   // 37: gobelisk.v1.ListQueueStatsRequest
+	(*QueueStats)(nil),              // 38: gobelisk.v1.QueueStats
+	(*ListQueueStatsResponse)(nil),  // 39: gobelisk.v1.ListQueueStatsResponse
+	(*ListTrunksRequest)(nil),       // 40: gobelisk.v1.ListTrunksRequest
+	(*ListTrunksResponse)(nil),      // 41: gobelisk.v1.ListTrunksResponse
+	(*CreateTrunkRequest)(nil),      // 42: gobelisk.v1.CreateTrunkRequest
+	(*CreateTrunkResponse)(nil),     // 43: gobelisk.v1.CreateTrunkResponse
+	(*UpdateTrunkRequest)(nil),      // 44: gobelisk.v1.UpdateTrunkRequest
+	(*UpdateTrunkResponse)(nil),     // 45: gobelisk.v1.UpdateTrunkResponse
+	(*RemoveTrunkRequest)(nil),      // 46: gobelisk.v1.RemoveTrunkRequest
+	(*RemoveTrunkResponse)(nil),     // 47: gobelisk.v1.RemoveTrunkResponse
+	(*ListRoomsRequest)(nil),        // 48: gobelisk.v1.ListRoomsRequest
+	(*ListRoomsResponse)(nil),       // 49: gobelisk.v1.ListRoomsResponse
+	(*CreateRoomRequest)(nil),       // 50: gobelisk.v1.CreateRoomRequest
+	(*CreateRoomResponse)(nil),      // 51: gobelisk.v1.CreateRoomResponse
+	(*RemoveRoomRequest)(nil),       // 52: gobelisk.v1.RemoveRoomRequest
+	(*RemoveRoomResponse)(nil),      // 53: gobelisk.v1.RemoveRoomResponse
+	(*ListMeetingsRequest)(nil),     // 54: gobelisk.v1.ListMeetingsRequest
+	(*ListMeetingsResponse)(nil),    // 55: gobelisk.v1.ListMeetingsResponse
+	(*CreateMeetingRequest)(nil),    // 56: gobelisk.v1.CreateMeetingRequest
+	(*CreateMeetingResponse)(nil),   // 57: gobelisk.v1.CreateMeetingResponse
+	(*RemoveMeetingRequest)(nil),    // 58: gobelisk.v1.RemoveMeetingRequest
+	(*RemoveMeetingResponse)(nil),   // 59: gobelisk.v1.RemoveMeetingResponse
+	nil,                             // 60: gobelisk.v1.ListUsersResponse.UsersEntry
+	nil,                             // 61: gobelisk.v1.ListExtensionsResponse.ExtensionsEntry
+	nil,                             // 62: gobelisk.v1.ListMeetingsResponse.MeetingsEntry
 }
 var file_gobelisk_v1_gobelisk_proto_depIdxs = []int32{
-	57, // 0: gobelisk.v1.ListUsersResponse.users:type_name -> gobelisk.v1.ListUsersResponse.UsersEntry
-	58, // 1: gobelisk.v1.ListExtensionsResponse.extensions:type_name -> gobelisk.v1.ListExtensionsResponse.ExtensionsEntry
-	36, // 2: gobelisk.v1.ListTrunksResponse.trunks:type_name -> gobelisk.v1.Trunk
-	36, // 3: gobelisk.v1.CreateTrunkRequest.trunk:type_name -> gobelisk.v1.Trunk
-	36, // 4: gobelisk.v1.UpdateTrunkRequest.trunk:type_name -> gobelisk.v1.Trunk
-	59, // 5: gobelisk.v1.ListMeetingsResponse.meetings:type_name -> gobelisk.v1.ListMeetingsResponse.MeetingsEntry
-	0,  // 6: gobelisk.v1.Management.Status:input_type -> gobelisk.v1.StatusRequest
-	2,  // 7: gobelisk.v1.Management.GetConfig:input_type -> gobelisk.v1.GetConfigRequest
-	4,  // 8: gobelisk.v1.Management.SetConfig:input_type -> gobelisk.v1.SetConfigRequest
-	6,  // 9: gobelisk.v1.Management.ReloadConfig:input_type -> gobelisk.v1.ReloadConfigRequest
-	8,  // 10: gobelisk.v1.Management.ListUsers:input_type -> gobelisk.v1.ListUsersRequest
-	10, // 11: gobelisk.v1.Management.AddUser:input_type -> gobelisk.v1.AddUserRequest
-	12, // 12: gobelisk.v1.Management.RemoveUser:input_type -> gobelisk.v1.RemoveUserRequest
-	14, // 13: gobelisk.v1.Management.GetDialPlan:input_type -> gobelisk.v1.GetDialPlanRequest
-	16, // 14: gobelisk.v1.Management.SetDialPlan:input_type -> gobelisk.v1.SetDialPlanRequest
-	18, // 15: gobelisk.v1.Management.ListCalls:input_type -> gobelisk.v1.ListCallsRequest
-	20, // 16: gobelisk.v1.Management.OriginateCall:input_type -> gobelisk.v1.OriginateCallRequest
-	22, // 17: gobelisk.v1.Management.GeneratePrompt:input_type -> gobelisk.v1.GeneratePromptRequest
-	24, // 18: gobelisk.v1.Management.TranscribeAudio:input_type -> gobelisk.v1.TranscribeAudioRequest
-	26, // 19: gobelisk.v1.Management.ListExtensions:input_type -> gobelisk.v1.ListExtensionsRequest
-	30, // 20: gobelisk.v1.Management.GetExtension:input_type -> gobelisk.v1.GetExtensionRequest
-	32, // 21: gobelisk.v1.Management.CreateExtension:input_type -> gobelisk.v1.CreateExtensionRequest
-	34, // 22: gobelisk.v1.Management.UpdateExtension:input_type -> gobelisk.v1.UpdateExtensionRequest
-	28, // 23: gobelisk.v1.Management.RemoveExtension:input_type -> gobelisk.v1.RemoveExtensionRequest
-	37, // 24: gobelisk.v1.Management.ListTrunks:input_type -> gobelisk.v1.ListTrunksRequest
-	39, // 25: gobelisk.v1.Management.CreateTrunk:input_type -> gobelisk.v1.CreateTrunkRequest
-	41, // 26: gobelisk.v1.Management.UpdateTrunk:input_type -> gobelisk.v1.UpdateTrunkRequest
-	43, // 27: gobelisk.v1.Management.RemoveTrunk:input_type -> gobelisk.v1.RemoveTrunkRequest
-	45, // 28: gobelisk.v1.Management.ListRooms:input_type -> gobelisk.v1.ListRoomsRequest
-	47, // 29: gobelisk.v1.Management.CreateRoom:input_type -> gobelisk.v1.CreateRoomRequest
-	49, // 30: gobelisk.v1.Management.RemoveRoom:input_type -> gobelisk.v1.RemoveRoomRequest
-	51, // 31: gobelisk.v1.Management.ListMeetings:input_type -> gobelisk.v1.ListMeetingsRequest
-	53, // 32: gobelisk.v1.Management.CreateMeeting:input_type -> gobelisk.v1.CreateMeetingRequest
-	55, // 33: gobelisk.v1.Management.RemoveMeeting:input_type -> gobelisk.v1.RemoveMeetingRequest
-	1,  // 34: gobelisk.v1.Management.Status:output_type -> gobelisk.v1.StatusResponse
-	3,  // 35: gobelisk.v1.Management.GetConfig:output_type -> gobelisk.v1.GetConfigResponse
-	5,  // 36: gobelisk.v1.Management.SetConfig:output_type -> gobelisk.v1.SetConfigResponse
-	7,  // 37: gobelisk.v1.Management.ReloadConfig:output_type -> gobelisk.v1.ReloadConfigResponse
-	9,  // 38: gobelisk.v1.Management.ListUsers:output_type -> gobelisk.v1.ListUsersResponse
-	11, // 39: gobelisk.v1.Management.AddUser:output_type -> gobelisk.v1.AddUserResponse
-	13, // 40: gobelisk.v1.Management.RemoveUser:output_type -> gobelisk.v1.RemoveUserResponse
-	15, // 41: gobelisk.v1.Management.GetDialPlan:output_type -> gobelisk.v1.GetDialPlanResponse
-	17, // 42: gobelisk.v1.Management.SetDialPlan:output_type -> gobelisk.v1.SetDialPlanResponse
-	19, // 43: gobelisk.v1.Management.ListCalls:output_type -> gobelisk.v1.ListCallsResponse
-	21, // 44: gobelisk.v1.Management.OriginateCall:output_type -> gobelisk.v1.OriginateCallResponse
-	23, // 45: gobelisk.v1.Management.GeneratePrompt:output_type -> gobelisk.v1.GeneratePromptResponse
-	25, // 46: gobelisk.v1.Management.TranscribeAudio:output_type -> gobelisk.v1.TranscribeAudioResponse
-	27, // 47: gobelisk.v1.Management.ListExtensions:output_type -> gobelisk.v1.ListExtensionsResponse
-	31, // 48: gobelisk.v1.Management.GetExtension:output_type -> gobelisk.v1.GetExtensionResponse
-	33, // 49: gobelisk.v1.Management.CreateExtension:output_type -> gobelisk.v1.CreateExtensionResponse
-	35, // 50: gobelisk.v1.Management.UpdateExtension:output_type -> gobelisk.v1.UpdateExtensionResponse
-	29, // 51: gobelisk.v1.Management.RemoveExtension:output_type -> gobelisk.v1.RemoveExtensionResponse
-	38, // 52: gobelisk.v1.Management.ListTrunks:output_type -> gobelisk.v1.ListTrunksResponse
-	40, // 53: gobelisk.v1.Management.CreateTrunk:output_type -> gobelisk.v1.CreateTrunkResponse
-	42, // 54: gobelisk.v1.Management.UpdateTrunk:output_type -> gobelisk.v1.UpdateTrunkResponse
-	44, // 55: gobelisk.v1.Management.RemoveTrunk:output_type -> gobelisk.v1.RemoveTrunkResponse
-	46, // 56: gobelisk.v1.Management.ListRooms:output_type -> gobelisk.v1.ListRoomsResponse
-	48, // 57: gobelisk.v1.Management.CreateRoom:output_type -> gobelisk.v1.CreateRoomResponse
-	50, // 58: gobelisk.v1.Management.RemoveRoom:output_type -> gobelisk.v1.RemoveRoomResponse
-	52, // 59: gobelisk.v1.Management.ListMeetings:output_type -> gobelisk.v1.ListMeetingsResponse
-	54, // 60: gobelisk.v1.Management.CreateMeeting:output_type -> gobelisk.v1.CreateMeetingResponse
-	56, // 61: gobelisk.v1.Management.RemoveMeeting:output_type -> gobelisk.v1.RemoveMeetingResponse
-	34, // [34:62] is the sub-list for method output_type
-	6,  // [6:34] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	60, // 0: gobelisk.v1.ListUsersResponse.users:type_name -> gobelisk.v1.ListUsersResponse.UsersEntry
+	61, // 1: gobelisk.v1.ListExtensionsResponse.extensions:type_name -> gobelisk.v1.ListExtensionsResponse.ExtensionsEntry
+	38, // 2: gobelisk.v1.ListQueueStatsResponse.queues:type_name -> gobelisk.v1.QueueStats
+	36, // 3: gobelisk.v1.ListTrunksResponse.trunks:type_name -> gobelisk.v1.Trunk
+	36, // 4: gobelisk.v1.CreateTrunkRequest.trunk:type_name -> gobelisk.v1.Trunk
+	36, // 5: gobelisk.v1.UpdateTrunkRequest.trunk:type_name -> gobelisk.v1.Trunk
+	62, // 6: gobelisk.v1.ListMeetingsResponse.meetings:type_name -> gobelisk.v1.ListMeetingsResponse.MeetingsEntry
+	0,  // 7: gobelisk.v1.Management.Status:input_type -> gobelisk.v1.StatusRequest
+	2,  // 8: gobelisk.v1.Management.GetConfig:input_type -> gobelisk.v1.GetConfigRequest
+	4,  // 9: gobelisk.v1.Management.SetConfig:input_type -> gobelisk.v1.SetConfigRequest
+	6,  // 10: gobelisk.v1.Management.ReloadConfig:input_type -> gobelisk.v1.ReloadConfigRequest
+	8,  // 11: gobelisk.v1.Management.ListUsers:input_type -> gobelisk.v1.ListUsersRequest
+	10, // 12: gobelisk.v1.Management.AddUser:input_type -> gobelisk.v1.AddUserRequest
+	12, // 13: gobelisk.v1.Management.RemoveUser:input_type -> gobelisk.v1.RemoveUserRequest
+	14, // 14: gobelisk.v1.Management.GetDialPlan:input_type -> gobelisk.v1.GetDialPlanRequest
+	16, // 15: gobelisk.v1.Management.SetDialPlan:input_type -> gobelisk.v1.SetDialPlanRequest
+	18, // 16: gobelisk.v1.Management.ListCalls:input_type -> gobelisk.v1.ListCallsRequest
+	20, // 17: gobelisk.v1.Management.OriginateCall:input_type -> gobelisk.v1.OriginateCallRequest
+	22, // 18: gobelisk.v1.Management.GeneratePrompt:input_type -> gobelisk.v1.GeneratePromptRequest
+	24, // 19: gobelisk.v1.Management.TranscribeAudio:input_type -> gobelisk.v1.TranscribeAudioRequest
+	26, // 20: gobelisk.v1.Management.ListExtensions:input_type -> gobelisk.v1.ListExtensionsRequest
+	30, // 21: gobelisk.v1.Management.GetExtension:input_type -> gobelisk.v1.GetExtensionRequest
+	32, // 22: gobelisk.v1.Management.CreateExtension:input_type -> gobelisk.v1.CreateExtensionRequest
+	34, // 23: gobelisk.v1.Management.UpdateExtension:input_type -> gobelisk.v1.UpdateExtensionRequest
+	28, // 24: gobelisk.v1.Management.RemoveExtension:input_type -> gobelisk.v1.RemoveExtensionRequest
+	37, // 25: gobelisk.v1.Management.ListQueueStats:input_type -> gobelisk.v1.ListQueueStatsRequest
+	40, // 26: gobelisk.v1.Management.ListTrunks:input_type -> gobelisk.v1.ListTrunksRequest
+	42, // 27: gobelisk.v1.Management.CreateTrunk:input_type -> gobelisk.v1.CreateTrunkRequest
+	44, // 28: gobelisk.v1.Management.UpdateTrunk:input_type -> gobelisk.v1.UpdateTrunkRequest
+	46, // 29: gobelisk.v1.Management.RemoveTrunk:input_type -> gobelisk.v1.RemoveTrunkRequest
+	48, // 30: gobelisk.v1.Management.ListRooms:input_type -> gobelisk.v1.ListRoomsRequest
+	50, // 31: gobelisk.v1.Management.CreateRoom:input_type -> gobelisk.v1.CreateRoomRequest
+	52, // 32: gobelisk.v1.Management.RemoveRoom:input_type -> gobelisk.v1.RemoveRoomRequest
+	54, // 33: gobelisk.v1.Management.ListMeetings:input_type -> gobelisk.v1.ListMeetingsRequest
+	56, // 34: gobelisk.v1.Management.CreateMeeting:input_type -> gobelisk.v1.CreateMeetingRequest
+	58, // 35: gobelisk.v1.Management.RemoveMeeting:input_type -> gobelisk.v1.RemoveMeetingRequest
+	1,  // 36: gobelisk.v1.Management.Status:output_type -> gobelisk.v1.StatusResponse
+	3,  // 37: gobelisk.v1.Management.GetConfig:output_type -> gobelisk.v1.GetConfigResponse
+	5,  // 38: gobelisk.v1.Management.SetConfig:output_type -> gobelisk.v1.SetConfigResponse
+	7,  // 39: gobelisk.v1.Management.ReloadConfig:output_type -> gobelisk.v1.ReloadConfigResponse
+	9,  // 40: gobelisk.v1.Management.ListUsers:output_type -> gobelisk.v1.ListUsersResponse
+	11, // 41: gobelisk.v1.Management.AddUser:output_type -> gobelisk.v1.AddUserResponse
+	13, // 42: gobelisk.v1.Management.RemoveUser:output_type -> gobelisk.v1.RemoveUserResponse
+	15, // 43: gobelisk.v1.Management.GetDialPlan:output_type -> gobelisk.v1.GetDialPlanResponse
+	17, // 44: gobelisk.v1.Management.SetDialPlan:output_type -> gobelisk.v1.SetDialPlanResponse
+	19, // 45: gobelisk.v1.Management.ListCalls:output_type -> gobelisk.v1.ListCallsResponse
+	21, // 46: gobelisk.v1.Management.OriginateCall:output_type -> gobelisk.v1.OriginateCallResponse
+	23, // 47: gobelisk.v1.Management.GeneratePrompt:output_type -> gobelisk.v1.GeneratePromptResponse
+	25, // 48: gobelisk.v1.Management.TranscribeAudio:output_type -> gobelisk.v1.TranscribeAudioResponse
+	27, // 49: gobelisk.v1.Management.ListExtensions:output_type -> gobelisk.v1.ListExtensionsResponse
+	31, // 50: gobelisk.v1.Management.GetExtension:output_type -> gobelisk.v1.GetExtensionResponse
+	33, // 51: gobelisk.v1.Management.CreateExtension:output_type -> gobelisk.v1.CreateExtensionResponse
+	35, // 52: gobelisk.v1.Management.UpdateExtension:output_type -> gobelisk.v1.UpdateExtensionResponse
+	29, // 53: gobelisk.v1.Management.RemoveExtension:output_type -> gobelisk.v1.RemoveExtensionResponse
+	39, // 54: gobelisk.v1.Management.ListQueueStats:output_type -> gobelisk.v1.ListQueueStatsResponse
+	41, // 55: gobelisk.v1.Management.ListTrunks:output_type -> gobelisk.v1.ListTrunksResponse
+	43, // 56: gobelisk.v1.Management.CreateTrunk:output_type -> gobelisk.v1.CreateTrunkResponse
+	45, // 57: gobelisk.v1.Management.UpdateTrunk:output_type -> gobelisk.v1.UpdateTrunkResponse
+	47, // 58: gobelisk.v1.Management.RemoveTrunk:output_type -> gobelisk.v1.RemoveTrunkResponse
+	49, // 59: gobelisk.v1.Management.ListRooms:output_type -> gobelisk.v1.ListRoomsResponse
+	51, // 60: gobelisk.v1.Management.CreateRoom:output_type -> gobelisk.v1.CreateRoomResponse
+	53, // 61: gobelisk.v1.Management.RemoveRoom:output_type -> gobelisk.v1.RemoveRoomResponse
+	55, // 62: gobelisk.v1.Management.ListMeetings:output_type -> gobelisk.v1.ListMeetingsResponse
+	57, // 63: gobelisk.v1.Management.CreateMeeting:output_type -> gobelisk.v1.CreateMeetingResponse
+	59, // 64: gobelisk.v1.Management.RemoveMeeting:output_type -> gobelisk.v1.RemoveMeetingResponse
+	36, // [36:65] is the sub-list for method output_type
+	7,  // [7:36] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_gobelisk_v1_gobelisk_proto_init() }
@@ -2995,7 +3197,7 @@ func file_gobelisk_v1_gobelisk_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_gobelisk_v1_gobelisk_proto_rawDesc), len(file_gobelisk_v1_gobelisk_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   60,
+			NumMessages:   63,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

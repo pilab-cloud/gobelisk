@@ -24,6 +24,8 @@ service Management {
   rpc UpdateExtension(UpdateExtensionRequest) returns (UpdateExtensionResponse);
   rpc RemoveExtension(RemoveExtensionRequest) returns (RemoveExtensionResponse);
 
+  rpc ListQueueStats(ListQueueStatsRequest) returns (ListQueueStatsResponse);
+
   rpc ListTrunks(ListTrunksRequest) returns (ListTrunksResponse);
   rpc CreateTrunk(CreateTrunkRequest) returns (CreateTrunkResponse);
   rpc UpdateTrunk(UpdateTrunkRequest) returns (UpdateTrunkResponse);
@@ -180,6 +182,21 @@ message Trunk {
   int32 consecutive_failures = 16;
   string last_error = 17;
   string alert = 18;
+}
+
+message ListQueueStatsRequest {}
+message QueueStats {
+  string name = 1;
+  uint64 offered = 2;
+  uint64 answered = 3;
+  uint64 abandoned = 4;
+  uint64 overflowed = 5;
+  uint64 total_wait_ms = 6;
+  uint64 max_wait_ms = 7;
+  double service_level = 8;
+}
+message ListQueueStatsResponse {
+  repeated QueueStats queues = 1;
 }
 
 message ListTrunksRequest {}

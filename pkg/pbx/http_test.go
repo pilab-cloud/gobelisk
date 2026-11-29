@@ -1,7 +1,6 @@
 package pbx
 
 import (
-	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -69,26 +68,5 @@ func TestRecordingListing(t *testing.T) {
 	}
 	if strings.Contains(body, "notes.txt") {
 		t.Errorf("listing includes a non-WAV file: %q", body)
-	}
-}
-
-func TestRPCServesQueueStats(t *testing.T) {
-	s := NewServer(WithConfig(config.Default()))
-	s.queueStats.offer("support")
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/rpc", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"queues.stats"}`))
-	s.handleRPC(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	var resp struct {
-		Result map[string]map[string]interface{} `json:"result"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
-	}
-	if resp.Result["support"]["offered"].(float64) != 1 {
-		t.Errorf("offered = %v", resp.Result["support"]["offered"])
 	}
 }

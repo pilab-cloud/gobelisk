@@ -18,8 +18,8 @@ type ServerConfig struct {
 	TLSPort int    `yaml:"tls_port"`
 
 	GRPCPort int `yaml:"grpc_port"`
-	// HTTPPort serves the JSON-RPC management endpoint and recording
-	// downloads (GOBELISK-50 / 48). Defaults to grpc_port+1.
+	// HTTPPort serves recording downloads (GOBELISK-48); management is
+	// gRPC-only. Defaults to grpc_port+1.
 	HTTPPort        int    `yaml:"http_port"`
 	GRPCTLSCert     string `yaml:"grpc_tls_cert"`
 	GRPCTLSKey      string `yaml:"grpc_tls_key"`

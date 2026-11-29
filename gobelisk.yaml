@@ -7,7 +7,7 @@ server:
   tcp_port: 15060
   tls_port: 15061
   grpc_port: 9090
-  # JSON-RPC management (/rpc) and recording downloads (/recordings/).
+  # Recording downloads (/recordings/). Management is gRPC-only.
   # Defaults to grpc_port+1.
   http_port: 9091
 

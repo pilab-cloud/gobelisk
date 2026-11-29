@@ -81,7 +81,7 @@ Issue links point at the [PiR@ issue tracker](https://pira.hu) (`https://pira.hu
 - ✅ Agent login/logout — `*81` / `*82` feature codes — [GOBELISK-43](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-43)
 - ✅ Ring strategies (simultaneous, round-robin, least-recent, random) — [GOBELISK-44](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-44)
 - ✅ Wrap-up time — `queues[].wrap_up_seconds` — [GOBELISK-45](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-45)
-- ✅ Queue SLA reporting — `queues.stats` JSON-RPC counters — [GOBELISK-46](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-46)
+- ✅ Queue SLA reporting — `ListQueueStats` gRPC counters (`gobelisk manage queues stats`) — [GOBELISK-46](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-46)
 - ✅ Ring groups — [GOBELISK-47](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-47)
 
 ## Recording and analytics

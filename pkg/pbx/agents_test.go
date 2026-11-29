@@ -1,10 +1,12 @@
 package pbx
 
 import (
+	"context"
 	"net"
 	"testing"
 	"time"
 
+	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 	"github.com/devopshaven/gobelisk/pkg/config"
 )
 
@@ -118,28 +120,29 @@ func TestQueueStatsCountOutcomes(t *testing.T) {
 	caller2.expect("SIP/2.0 200", 2*time.Second)
 	waitNoCall(t, srv, "stats-abandoned")
 
-	out, err := srv.dispatchRPC("queues.stats", nil)
+	resp, err := srv.ListQueueStats(context.Background(), &gobeliskv1.ListQueueStatsRequest{})
 	if err != nil {
-		t.Fatalf("queues.stats: %v", err)
+		t.Fatalf("ListQueueStats: %v", err)
 	}
-	all, ok := out.(map[string]interface{})
-	if !ok {
-		t.Fatalf("stats = %#v", out)
+	var stats *gobeliskv1.QueueStats
+	for _, q := range resp.Queues {
+		if q.Name == "support" {
+			stats = q
+		}
 	}
-	stats, ok := all["support"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("stats = %#v", all)
+	if stats == nil {
+		t.Fatalf("support stats missing: %v", resp.Queues)
 	}
-	if stats["offered"].(uint64) != 2 {
-		t.Errorf("offered = %v, want 2", stats["offered"])
+	if stats.Offered != 2 {
+		t.Errorf("offered = %d, want 2", stats.Offered)
 	}
-	if stats["answered"].(uint64) != 1 {
-		t.Errorf("answered = %v, want 1", stats["answered"])
+	if stats.Answered != 1 {
+		t.Errorf("answered = %d, want 1", stats.Answered)
 	}
-	if stats["abandoned"].(uint64) != 1 {
-		t.Errorf("abandoned = %v, want 1", stats["abandoned"])
+	if stats.Abandoned != 1 {
+		t.Errorf("abandoned = %d, want 1", stats.Abandoned)
 	}
-	if sl, ok := stats["service_level"].(float64); !ok || sl < 0.49 || sl > 0.51 {
-		t.Errorf("service_level = %v, want 0.5", stats["service_level"])
+	if stats.ServiceLevel < 0.49 || stats.ServiceLevel > 0.51 {
+		t.Errorf("service_level = %v, want 0.5", stats.ServiceLevel)
 	}
 }

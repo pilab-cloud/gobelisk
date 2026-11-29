@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"text/tabwriter"
+	"time"
 
 	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 	"github.com/spf13/cobra"
@@ -466,6 +468,39 @@ var callsListCmd = &cobra.Command{
 	},
 }
 
+var queuesCmd = &cobra.Command{Use: "queues", Short: "queue statistics"}
+
+var queuesStatsCmd = &cobra.Command{
+	Use:   "stats",
+	Short: "show live queue SLA counters",
+	Run: func(cmd *cobra.Command, args []string) {
+		client, conn, err := dialRPC()
+		if err != nil {
+			fmt.Println("error:", err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		resp, err := client.ListQueueStats(withAuth(context.Background()), &gobeliskv1.ListQueueStatsRequest{})
+		if err != nil {
+			fmt.Println("error:", err)
+			return
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "QUEUE\tOFFERED\tANSWERED\tABANDONED\tOVERFLOWED\tAVG WAIT\tMAX WAIT\tSERVICE LEVEL")
+		for _, q := range resp.Queues {
+			avg := time.Duration(0)
+			if q.Offered > 0 {
+				avg = time.Duration(q.TotalWaitMs/q.Offered) * time.Millisecond
+			}
+			fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%s\t%s\t%.1f%%\n",
+				q.Name, q.Offered, q.Answered, q.Abandoned, q.Overflowed,
+				avg.Round(time.Second), (time.Duration(q.MaxWaitMs) * time.Millisecond).Round(time.Second),
+				q.ServiceLevel*100)
+		}
+		_ = w.Flush()
+	},
+}
+
 var voiceCmd = &cobra.Command{Use: "voice", Short: "voice tools"}
 var genPromptCmd = &cobra.Command{
 	Use:  "generate <text> [voice] [output]",
@@ -526,6 +561,7 @@ func init() {
 	voiceCmd.AddCommand(genPromptCmd, transcribeCmd)
 	roomsCmd.AddCommand(roomsListCmd, roomsCreateCmd, roomsRemoveCmd)
 	meetingsCmd.AddCommand(meetingsListCmd, meetingsCreateCmd, meetingsRemoveCmd)
-	manageCmd.AddCommand(usersCmd, configCmd, dialplanCmd, callsCmd, extensionsCmd, roomsCmd, meetingsCmd, voiceCmd)
+	queuesCmd.AddCommand(queuesStatsCmd)
+	manageCmd.AddCommand(usersCmd, configCmd, dialplanCmd, callsCmd, extensionsCmd, roomsCmd, meetingsCmd, queuesCmd, voiceCmd)
 	rootCmd.AddCommand(manageCmd)
 }

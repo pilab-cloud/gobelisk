@@ -8,13 +8,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
 	"math/big"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
@@ -382,7 +380,7 @@ func WithCDRExporter(e cdr.Exporter) ServerOpts {
 	}
 }
 
-// WithHTTPPort sets the JSON-RPC / recordings HTTP port.
+// WithHTTPPort sets the recordings HTTP port.
 func WithHTTPPort(p int) ServerOpts {
 	return func(s *Server) {
 		s.httpPort = p
@@ -577,7 +575,7 @@ func (s *Server) ListenTLS(port int) error {
 	}
 }
 
-// StartRPC starts an HTTP JSON-RPC management server.
+// StartRPC starts the gRPC management server.
 func (s *Server) StartRPC() error {
 	// Unary interceptor for bearer token auth
 	unaryInterceptor := func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
@@ -628,146 +626,6 @@ func (s *Server) StartRPC() error {
 	reflection.Register(grpcServer)
 	s.log.Info().Msgf("gRPC server listening on :%d", s.rpcPort)
 	return grpcServer.Serve(lis)
-}
-
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-	ID      interface{}     `json:"id"`
-}
-
-type rpcResponse struct {
-	JSONRPC string      `json:"jsonrpc"`
-	Result  interface{} `json:"result,omitempty"`
-	Error   *rpcError   `json:"error,omitempty"`
-	ID      interface{} `json:"id"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req rpcRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeRPCError(w, nil, -32700, "parse error")
-		return
-	}
-
-	result, err := s.dispatchRPC(req.Method, req.Params)
-	if err != nil {
-		writeRPCError(w, req.ID, -32000, err.Error())
-		return
-	}
-	resp := rpcResponse{JSONRPC: "2.0", Result: result, ID: req.ID}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
-}
-
-func writeRPCError(w http.ResponseWriter, id interface{}, code int, msg string) {
-	resp := rpcResponse{JSONRPC: "2.0", Error: &rpcError{Code: code, Message: msg}, ID: id}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
-}
-
-func (s *Server) dispatchRPC(method string, params json.RawMessage) (interface{}, error) {
-	switch method {
-	case "status":
-		return map[string]interface{}{
-			"host": s.host,
-			"port": s.port,
-		}, nil
-	case "config.get":
-		return s.cfg, nil
-	case "config.set":
-		var c config.Config
-		if err := json.Unmarshal(params, &c); err != nil {
-			return nil, err
-		}
-		s.cfg = &c
-		if s.dialPlan != nil && c.DialPlan != "" {
-			ivr.NewManager()
-			dialplan.ApplyConfig(s.dialPlan, s.ivr, c.DialPlan)
-		}
-		return "ok", nil
-	case "config.reload":
-		c, err := config.Load(s.cfgFile())
-		if err != nil {
-			return nil, err
-		}
-		s.cfg = c
-		return "ok", nil
-	case "users.list":
-		return s.cfg.Auth.Users, nil
-	case "users.add":
-		var p struct {
-			User     string `json:"user"`
-			Password string `json:"password"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, err
-		}
-		if s.cfg.Auth.Users == nil {
-			s.cfg.Auth.Users = map[string]string{}
-		}
-		s.cfg.Auth.Users[p.User] = p.Password
-		return "ok", nil
-	case "users.remove":
-		var p struct {
-			User string `json:"user"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, err
-		}
-		delete(s.cfg.Auth.Users, p.User)
-		return "ok", nil
-	case "dialplan.get":
-		return s.cfg.DialPlan, nil
-	case "dialplan.set":
-		var p struct {
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(params, &p); err != nil {
-			return nil, err
-		}
-		s.cfg.DialPlan = p.Text
-		if s.dialPlan != nil {
-			dialplan.ApplyConfig(s.dialPlan, s.ivr, p.Text)
-		}
-		return "ok", nil
-	case "queues.stats":
-		out := map[string]interface{}{}
-		for name, c := range s.queueStats.snapshot() {
-			out[name] = map[string]interface{}{
-				"offered":       c.Offered,
-				"answered":      c.Answered,
-				"abandoned":     c.Abandoned,
-				"overflowed":    c.Overflowed,
-				"total_wait_ms": c.TotalWaitMS,
-				"max_wait_ms":   c.MaxWaitMS,
-				"service_level": c.serviceLevel(),
-			}
-		}
-		return out, nil
-	case "calls.list":
-		s.callMu.Lock()
-		defer s.callMu.Unlock()
-		ids := make([]string, 0, len(s.calls))
-		for id := range s.calls {
-			ids = append(ids, id)
-		}
-		return ids, nil
-	case "rooms.list":
-		return "not implemented", nil
-	default:
-		return nil, fmt.Errorf("unknown method: %s", method)
-	}
 }
 
 func (s *Server) mustEmbedUnimplementedManagementServer() {}

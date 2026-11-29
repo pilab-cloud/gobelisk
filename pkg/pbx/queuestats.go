@@ -1,8 +1,12 @@
 package pbx
 
 import (
+	"context"
+	"sort"
 	"sync"
 	"time"
+
+	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 )
 
 // queueCounters are the service-level counters of one queue (GOBELISK-46).
@@ -82,6 +86,33 @@ func (c *queueCounters) addWait(d time.Duration) {
 	if ms > c.MaxWaitMS {
 		c.MaxWaitMS = ms
 	}
+}
+
+// ListQueueStats returns the live per-queue SLA counters (GOBELISK-46).
+// Management is gRPC-only; this is the service method the CLI calls.
+func (s *Server) ListQueueStats(ctx context.Context, req *gobeliskv1.ListQueueStatsRequest) (*gobeliskv1.ListQueueStatsResponse, error) {
+	snap := s.queueStats.snapshot()
+	names := make([]string, 0, len(snap))
+	for name := range snap {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	out := &gobeliskv1.ListQueueStatsResponse{Queues: make([]*gobeliskv1.QueueStats, 0, len(names))}
+	for _, name := range names {
+		c := snap[name]
+		out.Queues = append(out.Queues, &gobeliskv1.QueueStats{
+			Name:         name,
+			Offered:      c.Offered,
+			Answered:     c.Answered,
+			Abandoned:    c.Abandoned,
+			Overflowed:   c.Overflowed,
+			TotalWaitMs:  c.TotalWaitMS,
+			MaxWaitMs:    c.MaxWaitMS,
+			ServiceLevel: c.serviceLevel(),
+		})
+	}
+	return out, nil
 }
 
 // snapshot copies the counters for a read-only report.
