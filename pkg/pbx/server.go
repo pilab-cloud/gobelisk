@@ -70,6 +70,11 @@ type Server struct {
 	// ringState tracks round-robin / least-recent scheduling for ring groups.
 	ringState *ringgroup.State
 
+	// agents tracks queue agent availability and wrap-up (GOBELISK-43/45).
+	agents *agentRegistry
+	// queueStats counts queue outcomes for reporting (GOBELISK-46).
+	queueStats *queueStatsRegistry
+
 	// cdrExporter persists call detail records when configured (GOBELISK-49).
 	// cdrMu guards the exporter and cdrClosed: a call ending while the server
 	// shuts down must not race the exporter close.
@@ -81,6 +86,7 @@ type Server struct {
 	cfg        *config.Config
 	configPath string
 	rpcPort    int
+	httpPort   int
 
 	// server logger
 	log zerolog.Logger
@@ -183,6 +189,9 @@ type Call struct {
 	// removed guards one-time call teardown and CDR export when several paths
 	// end the call concurrently (BYE, CANCEL, failure, shutdown).
 	removed bool
+	// Overflowed marks a queue call that ran out of wait and was redirected,
+	// so the queue counters do not also count it as abandoned.
+	Overflowed bool
 	// Virtual calls are answered by the PBX itself (park slots): ACKs and
 	// in-dialog requests never leave the server (GOBELISK-12).
 	Virtual bool
@@ -373,6 +382,13 @@ func WithCDRExporter(e cdr.Exporter) ServerOpts {
 	}
 }
 
+// WithHTTPPort sets the JSON-RPC / recordings HTTP port.
+func WithHTTPPort(p int) ServerOpts {
+	return func(s *Server) {
+		s.httpPort = p
+	}
+}
+
 // WithConfigPath sets the config file path for reload.
 func WithConfigPath(p string) ServerOpts {
 	return func(s *Server) {
@@ -395,6 +411,8 @@ func NewServer(opts ...ServerOpts) *Server {
 		trunkStates:     make(map[string]*trunkState),
 		trunkWait:       make(map[string]chan *sip.RawMessage),
 		ringState:       ringgroup.NewState(),
+		agents:          newAgentRegistry(),
+		queueStats:      newQueueStatsRegistry(),
 		msgCh:           make(chan sipMsg, 256),
 		doneCh:          make(chan struct{}, 1),
 		log:             zerolog.Nop(),
@@ -432,6 +450,12 @@ func NewServer(opts ...ServerOpts) *Server {
 	s.syncTrunks()
 	if s.rpcPort == 0 {
 		s.rpcPort = 8080
+	}
+	if s.httpPort == 0 && s.cfg != nil {
+		s.httpPort = s.cfg.Server.HTTPPort
+	}
+	if s.httpPort == 0 {
+		s.httpPort = s.rpcPort + 1
 	}
 
 	return s
@@ -717,6 +741,20 @@ func (s *Server) dispatchRPC(method string, params json.RawMessage) (interface{}
 			dialplan.ApplyConfig(s.dialPlan, s.ivr, p.Text)
 		}
 		return "ok", nil
+	case "queues.stats":
+		out := map[string]interface{}{}
+		for name, c := range s.queueStats.snapshot() {
+			out[name] = map[string]interface{}{
+				"offered":       c.Offered,
+				"answered":      c.Answered,
+				"abandoned":     c.Abandoned,
+				"overflowed":    c.Overflowed,
+				"total_wait_ms": c.TotalWaitMS,
+				"max_wait_ms":   c.MaxWaitMS,
+				"service_level": c.serviceLevel(),
+			}
+		}
+		return out, nil
 	case "calls.list":
 		s.callMu.Lock()
 		defer s.callMu.Unlock()
@@ -2054,6 +2092,20 @@ func (s *Server) finishCall(c *Call) {
 
 	c.closeMediaRelay()
 	s.exportCDR(c)
+
+	// Queue bookkeeping: an unanswered queue call that did not overflow was
+	// abandoned by the caller; an answered one starts the agent's wrap-up
+	// (GOBELISK-45/46).
+	if c.Queue != "" {
+		if !c.Answered && !c.Overflowed {
+			s.queueStats.abandoned(c.Queue, time.Since(c.StartTime))
+		}
+		if c.Answered {
+			if q := s.cfg.Queue(c.Queue); q != nil {
+				s.agents.startWrapUp(c.CalleeExt, q.WrapUp())
+			}
+		}
+	}
 
 	// Only the goroutine that finished the call removes it, and only after
 	// the CDR is written: seeing the call gone means its record exists.

@@ -38,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Call queues (ACD): `queues` config with members, a ring strategy, retry,
   maximum wait and overflow; calls enter with `route <n> -> queue <name>`
   and the queue name is recorded in the CDR (GOBELISK-42).
+- Queue agent availability: `agent_login` / `agent_logout` feature codes and
+  `wrap_up_seconds`, with per-queue SLA counters served by JSON-RPC
+  (`queues.stats`) (GOBELISK-43/45/46).
+- Management HTTP endpoint: JSON-RPC on `/rpc` and recording downloads on
+  `/recordings/` (`server.http_port`) (GOBELISK-48/50).
+- `pkg/report` + `gobelisk report`: totals, answer rate and average
+  durations, broken down by extension, trunk, queue and direction; `cdr.ReadCSV`
+  reads the exported CDR file back (GOBELISK-50).
 - Complete SIP stack implementation (RFC 3261)
 - Call routing with dialplan support
 - IVR menus with DTMF collection

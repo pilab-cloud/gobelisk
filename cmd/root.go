@@ -121,6 +121,11 @@ func StartServer(cmd *cobra.Command, args []string) {
 			log.Error().Err(err).Msg("rpc server error")
 		}
 	}()
+	go func() {
+		if err := server.StartHTTP(); err != nil {
+			log.Error().Err(err).Msg("management http server error")
+		}
+	}()
 
 	// Wait for SIGINT
 	signals := make(chan os.Signal, 1)

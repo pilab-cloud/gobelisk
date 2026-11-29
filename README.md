@@ -36,10 +36,10 @@ Gobelisk is a free, modern, and extensible PBX server built from the ground up i
 | **Extension Management**    | ✅ Stable | Full CRUD operations via gRPC API                                |
 | **Room/Conference Support** | ✅ Stable | Basic conferencing with participant tracking                     |
 | **Voicemail**               | 🟡 Beta   | Voicemail infrastructure; speech via the pluggable engine         |
-| **Call Transfer**           | 🚧 WIP    | Attended and blind transfer capabilities                         |
-| **Call Center (ACD)**       | 🚧 WIP    | Queue management and agent routing                               |
-| **Trunk Management**        | 🚧 WIP    | SIP trunk provisioning and routing                               |
-| **Recording & Analytics**   | 🚧 WIP    | Call recording and detailed analytics                            |
+| **Call Transfer**           | ✅ Stable | Attended (Replaces, RFC 3891) and blind (REFER, RFC 5589) transfer |
+| **Call Center (ACD)**       | ✅ Stable | Queues, strategies, agent login/logout, wrap-up, overflow, SLA     |
+| **Trunk Management**        | ✅ Stable | SIP/PSTN provisioning, registration, health, routing and LCR      |
+| **Recording & Analytics**   | ✅ Stable | Per-leg WAV recording, CDR export, reports and queue statistics    |
 
 ## 🚀 Quick Start
 

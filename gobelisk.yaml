@@ -7,6 +7,9 @@ server:
   tcp_port: 15060
   tls_port: 15061
   grpc_port: 9090
+  # JSON-RPC management (/rpc) and recording downloads (/recordings/).
+  # Defaults to grpc_port+1.
+  http_port: 9091
 
 auth:
   type: "none"
@@ -42,6 +45,8 @@ features:
     dnd_on: "*78"
     dnd_off: "*79"
     park: "*70"
+    agent_login: "*81"
+    agent_logout: "*82"
   # Call parking (GOBELISK-12): slots are the numbers
   # orbit_start .. orbit_start+orbit_size-1 (unregistered numbers only —
   # a registered extension always rings normally). timeout is how long a
@@ -158,6 +163,7 @@ queues: []
 #    max_wait_seconds: 120
 #    retry_seconds: 10
 #    overflow: "500"
+#    wrap_up_seconds: 15       # agent unavailable after a queue call
 
 # Call detail records (GOBELISK-49). "noop" discards them; "csv" and "xml"
 # append the record of every finished call to `path`.

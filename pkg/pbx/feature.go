@@ -65,6 +65,10 @@ func (s *Server) featureCode(m sipMsg, dialed string) (intercepted bool, routeTo
 		action = "dnd_off"
 	case fc.Park:
 		action = "park"
+	case fc.AgentLogin:
+		action = "agent_login"
+	case fc.AgentLogout:
+		action = "agent_logout"
 	default:
 		return false, ""
 	}
@@ -88,6 +92,11 @@ func (s *Server) featureCode(m sipMsg, dialed string) (intercepted bool, routeTo
 	case "dnd_on", "dnd_off":
 		s.setDND(callerExt, action == "dnd_on")
 		s.log.Info().Str("ext", callerExt).Str("code", dialed).Bool("dnd", action == "dnd_on").Msg("feature code: DND")
+		s.cacheFeature(cacheKey, s.answerFeature(m))
+		return true, ""
+	case "agent_login", "agent_logout":
+		s.setAgentAvailable(callerExt, action == "agent_login")
+		s.log.Info().Str("ext", callerExt).Str("code", dialed).Bool("available", action == "agent_login").Msg("feature code: agent availability")
 		s.cacheFeature(cacheKey, s.answerFeature(m))
 		return true, ""
 	case "park":

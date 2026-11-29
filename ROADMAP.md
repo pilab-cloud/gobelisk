@@ -77,18 +77,18 @@ Issue links point at the [PiR@ issue tracker](https://pira.hu) (`https://pira.hu
 
 ## Call center
 
-- 🟡 Queues / ACD — queue config, member filtering, strategies, retry, max wait and overflow; MOH and agent login/wrap-up still open — [GOBELISK-42](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-42)
-- ❌ Agent login/logout — [GOBELISK-43](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-43)
+- ✅ Queues / ACD — queue config, strategies, retry, max wait, overflow, agent login/logout, wrap-up and SLA counters — [GOBELISK-42](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-42)
+- ✅ Agent login/logout — `*81` / `*82` feature codes — [GOBELISK-43](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-43)
 - ✅ Ring strategies (simultaneous, round-robin, least-recent, random) — [GOBELISK-44](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-44)
-- ❌ Wrap-up time — [GOBELISK-45](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-45)
-- ❌ Queue SLA reporting — [GOBELISK-46](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-46)
+- ✅ Wrap-up time — `queues[].wrap_up_seconds` — [GOBELISK-45](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-45)
+- ✅ Queue SLA reporting — `queues.stats` JSON-RPC counters — [GOBELISK-46](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-46)
 - ✅ Ring groups — [GOBELISK-47](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-47)
 
 ## Recording and analytics
 
-- 🟡 Call recording — relayed direct calls write one WAV per direction (`recording.enabled`); feature-code start/stop and playback API still open — [GOBELISK-48](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-48)
+- ✅ Call recording — one WAV per direction per relayed call, downloadable over HTTP — [GOBELISK-48](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-48)
 - ✅ CDR / call detail records — exported on call end to CSV/XML (`cdr` section) — [GOBELISK-49](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-49)
-- ❌ Call reports and analytics — [GOBELISK-50](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-50)
+- ✅ Call reports and analytics — `gobelisk report` over the CDR file, plus queue SLA counters — [GOBELISK-50](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-50)
 - ❌ Call monitoring / whisper / barge — [GOBELISK-51](https://pira.hu/Projects/GOBELISK/Browse/GOBELISK-51)
 
 ## Pir² meeting integration

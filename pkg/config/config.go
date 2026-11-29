@@ -17,7 +17,10 @@ type ServerConfig struct {
 	TCPPort int    `yaml:"tcp_port"`
 	TLSPort int    `yaml:"tls_port"`
 
-	GRPCPort        int    `yaml:"grpc_port"`
+	GRPCPort int `yaml:"grpc_port"`
+	// HTTPPort serves the JSON-RPC management endpoint and recording
+	// downloads (GOBELISK-50 / 48). Defaults to grpc_port+1.
+	HTTPPort        int    `yaml:"http_port"`
 	GRPCTLSCert     string `yaml:"grpc_tls_cert"`
 	GRPCTLSKey      string `yaml:"grpc_tls_key"`
 	GRPCCACert      string `yaml:"grpc_ca_cert"`
@@ -179,6 +182,10 @@ type FeatureCodeConfig struct {
 	DNDOff string `yaml:"dnd_off"`
 	// Park parks the calling party in the next free orbit slot.
 	Park string `yaml:"park"`
+	// AgentLogin / AgentLogout toggle queue agent availability
+	// (GOBELISK-43).
+	AgentLogin  string `yaml:"agent_login"`
+	AgentLogout string `yaml:"agent_logout"`
 }
 
 // enabled returns the effective master switch (default: on).
@@ -292,6 +299,17 @@ type QueueConfig struct {
 	// Overflow is a dialable destination the caller is redirected to when
 	// the wait expires; empty answers 480.
 	Overflow string `yaml:"overflow"`
+	// WrapUpSeconds keeps an agent unavailable for this long after a queue
+	// call ends (GOBELISK-45); 0 disables wrap-up.
+	WrapUpSeconds int `yaml:"wrap_up_seconds"`
+}
+
+// WrapUp is how long an agent stays unavailable after a queue call.
+func (q QueueConfig) WrapUp() time.Duration {
+	if q.WrapUpSeconds > 0 {
+		return time.Duration(q.WrapUpSeconds) * time.Second
+	}
+	return 0
 }
 
 // Queue returns the queue with the given name, or nil.
@@ -556,10 +574,12 @@ func Default() *Config {
 			DNDExtensions: []string{},
 			CallForward:   map[string]ForwardConfig{},
 			FeatureCodes: FeatureCodeConfig{
-				Enabled: Bool(true),
-				DNDOn:   "*78",
-				DNDOff:  "*79",
-				Park:    "*70",
+				Enabled:     Bool(true),
+				DNDOn:       "*78",
+				DNDOff:      "*79",
+				Park:        "*70",
+				AgentLogin:  "*81",
+				AgentLogout: "*82",
 			},
 			Park: ParkConfig{
 				OrbitStart:     701,
@@ -612,6 +632,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Server.TLSPort == 0 {
 		cfg.Server.TLSPort = 15061
+	}
+	if cfg.Server.HTTPPort == 0 {
+		cfg.Server.HTTPPort = cfg.Server.GRPCPort + 1
 	}
 	if err := cfg.ValidateSecurity(); err != nil {
 		return nil, err

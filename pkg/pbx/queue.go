@@ -19,7 +19,7 @@ import (
 func (s *Server) queueMembers(q config.QueueConfig) []*Registration {
 	var members []*Registration
 	for _, ext := range q.Members {
-		if s.dndEnabled(ext) || s.extBusy(ext) {
+		if s.dndEnabled(ext) || s.extBusy(ext) || !s.agents.available(ext) {
 			continue
 		}
 		if reg := s.getReg(ext); reg != nil && reg.Addr != nil {
@@ -75,6 +75,7 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 	s.callMu.Lock()
 	s.calls[callID] = call
 	s.callMu.Unlock()
+	s.queueStats.offer(name)
 
 	answered := false
 	defer func() {
@@ -84,6 +85,9 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 	}()
 
 	m.respond(buildResponse(req, 100, "Trying", nil, ""))
+	// The caller is queued: ringback until an agent picks up (MOH is
+	// GOBELISK-56).
+	m.respond(buildResponse(req, 180, "Ringing", nil, ""))
 
 	strategy := dialplan.RingStrategy(q.QueueStrategy())
 	ringTimeout := q.QueueRingTimeout(s.ringTimeout())
@@ -106,6 +110,7 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 				s.cancelRingBranches(req, call, winner)
 				call.clearBranches()
 				answered = true
+				s.queueStats.answered(name, time.Since(call.StartTime))
 				s.bridgeRingWinner(call, winner)
 				s.ringState.MarkAnswered("queue:"+name, winner.Ext)
 				s.log.Info().
@@ -130,6 +135,8 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 		case <-call.cancelCh:
 			return
 		case <-deadline:
+			call.Overflowed = true
+			s.queueStats.overflowed(name, time.Since(call.StartTime))
 			s.overflowQueue(m, q, callID)
 			return
 		case <-time.After(retry):
