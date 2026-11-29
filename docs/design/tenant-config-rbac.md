@@ -1,6 +1,6 @@
 # Multi-tenant configuration, management API and RBAC
 
-Status: design plan, not implemented
+Status: design accepted; Phase 0 in progress (`pkg/tenant`, `pkg/store` landed)
 Branch: `feat/tenant-config-rbac`
 Related: the ConnectRPC management service (`proto/gobelisk/v1/gobelisk.proto`)
 
@@ -44,28 +44,40 @@ retention automation (planned later).
 ```
 etc/gobelisk/
   server.yaml              # core: listen, TLS, logging, storage, media defaults
-  secrets.yaml             # core secrets, mode 0600 (tokens, trunk passwords? see 4.3)
+  secrets.yaml             # core secrets, mode 0600
   tls/                     # certificates for SIP/API
   tenants/
     acme/
-      tenant.yaml          # identity: id, display name, domains, status, limits
-      endpoints.yaml       # extension/endpoint definitions
-      trunks.yaml          # SIP/PSTN trunks, credentials
-      routes.yaml          # inbound + outbound routes
-      dialplan.yaml        # rules, ring groups, time groups/conditions, menus
-      queues.yaml          # queue definitions
-      features.yaml        # DND, forwarding, call waiting, park, feature codes
-      security.yaml        # per-tenant source ACLs
-      media.yaml           # relay/recording policy for the tenant
+      current              # pointer to the active revision (atomic rename)
+      revisions/
+        000000000042/      # immutable snapshot, one file per resource group
+          manifest.yaml    # revision, updated_at, updated_by
+          tenant.yaml      # identity: id, display name, domains, status, limits
+          endpoints.yaml   # extension/endpoint definitions
+          trunks.yaml
+          inbound_routes.yaml
+          outbound_routes.yaml
+          dialplan.yaml    # rules, ring groups, time groups/conditions, menus
+          queues.yaml
+          features.yaml
+          security.yaml
+          media.yaml
+          recording.yaml
       recordings/          # per-tenant WAV files (runtime)
-      revisions/           # last N applied revisions (config snapshots)
     globex/
       ...
 ```
 
-Core and tenant resources never share a file. A tenant change touches only that
-tenant's directory, so saving is a small atomic write instead of rewriting a
-global document.
+Each save writes a complete snapshot into a staging directory, fsyncs it,
+renames it to `revisions/<next>`, then atomically replaces `current`. A reader
+therefore never sees a partial write, and rollback is just "apply an older
+snapshot as a new revision" (revisions stay monotonic). Old revisions are
+pruned by a retention count.
+
+Note: the earlier draft put the resource files directly under the tenant
+directory; the revision pointer was added during implementation to make saves
+and rollbacks atomic without a database. The per-resource file split is
+unchanged.
 
 ### 3.1 Core configuration (`server.yaml`)
 
@@ -307,14 +319,21 @@ minor release.
 
 ### 7.1 Principals and tokens
 
-- **Principal**: `{id, kind: user|service, name}`.
-- **API token**: opaque random (32 bytes), stored as SHA-256 + prefix for
-  display; `last_used_at`, `expires_at`, `revoked_at`. Created/rotated/revoked
-  over `SecurityService`; the secret is returned exactly once.
-- **Bootstrap**: first start creates a platform admin token to a `0600` file or
-  from `GOBELISK_BOOTSTRAP_TOKEN`; it must be rotated on first use.
-- Optional mTLS for the API listener (already supported) and optional JWT later;
-  not required for phase 0.
+- **Principal**: `{id, kind: user|service, name, groups[]}`.
+- **JWT / OIDC (primary)**: the node is configured with an issuer/discovery URL,
+  audience and a JWKS cache. Bearer JWTs are validated (signature, issuer,
+  audience, expiry) and the principal is built from configurable claims
+  (`sub`, `email`, `name`, `groups`). Role bindings can target a user id or an
+  IdP group, e.g. `group:acme-ops → operator @ acme`.
+- **API tokens (fallback)**: opaque random (32 bytes), stored as SHA-256 plus a
+  display prefix; `last_used_at`, `expires_at`, `revoked_at`. Created/rotated/
+  revoked over `SecurityService`; the secret is returned exactly once. API
+  tokens carry an explicit principal and are intended for automation, CI and
+  bootstrap.
+- **Bootstrap**: first start writes a platform-admin API token to a `0600` file
+  (or takes `GOBELISK_BOOTSTRAP_TOKEN`); it must be rotated once OIDC is wired.
+- mTLS for the API listener remains supported and can be combined with either
+  token type.
 
 ### 7.2 Model
 
@@ -355,28 +374,25 @@ every event.
 Audit log: append-only JSONL per tenant + node, readable via `SecurityService`
 with `auditor`/`tenant-admin`; retained per policy.
 
-## 8. Migration from the current single config
+## 8. Migration (dropped by decision)
 
-- `gobelisk migrate --config gobelisk.yaml --out etc/gobelisk` creates
-  `tenants/default/` from the existing file: trunks, inbound/outbound routes,
-  queues, features, security and the dialplan text converted into structured
-  resources. Anything not representable is reported, not silently dropped.
-- Runtime registrations are **not** migrated (they are ephemeral).
-- Legacy mode: for one release, starting with only `gobelisk.yaml` transparently
-  builds the `default` tenant in memory and logs a deprecation warning. The
-  migration command writes the new layout.
-- After migration the old file is ignored (kept as a `.bak`).
+The project is pre-release, so there is **no migration path and no legacy
+loader**: the new core/tenant layout replaces `gobelisk.yaml` outright. Example
+configurations in the repository are rewritten, and the CLI refuses to start
+with the old flat file (a clear error points at the new layout).
+
+Runtime registrations were never durable, so nothing else is lost.
 
 ## 9. Package layout
 
 ```
-pkg/tenant      Tenant, TenantID, resources, validation, references
-pkg/store       Store interface, file store, revisions, locking
-pkg/auth        Principal, tokens, roles, bindings, policy, connect interceptor
+pkg/tenant      Tenant, resources, validation, references   [landed]
+pkg/store       Store interface + YAML revision file store   [landed]
+pkg/auth        Principal, OIDC/API tokens, roles, bindings, Connect interceptor
 pkg/api         thin service implementations delegating to store/runtime
 pkg/pbx         Server -> map[tenantID]*TenantRuntime; per-tenant routing
 pkg/config      CoreConfig only (renamed from the current Config)
-cmd             migrate command; manage subcommands per service
+cmd             manage subcommands per service
 proto/gobelisk/v1/*.proto   Node, Tenant, Endpoint, Routing, Dialplan,
                             Queue, Agent, Call, Diagnostics, Recording, CDR,
                             Security services
@@ -386,16 +402,41 @@ The current `config.Config` becomes `CoreConfig`; tenant resources move to
 `pkg/tenant`. `pbx.Server` keeps its SIP logic but all mutable state moves into
 `TenantRuntime`.
 
+### What has landed in Phase 0 so far
+
+`pkg/tenant`:
+- `Config` aggregates tenant metadata with endpoints, trunks, inbound/outbound
+  routes, structured dialplan (rules, ring groups, time groups/conditions,
+  menus), queues, feature/security/media/recording policy.
+- `Endpoint` separates durable extension provisioning from runtime
+  registration; credentials are references (`password_ref`), never plaintext.
+- `Validate` returns typed issues with paths and severities; dangling trunk/time
+  group references are errors, unknown queue/ring-group members are warnings.
+
+`pkg/store`:
+- `Store` interface plus `FileStore` writing immutable revision snapshots and a
+  `current` pointer (atomic rename), with pruning, rollback-as-new-revision and
+  optimistic concurrency (`IfRevision`).
+- Validation runs before writing; invalid configurations never become current.
+- Concurrency: in-process writes serialise under a mutex; a reader never sees a
+  partial snapshot.
+
+Tests cover the full round trip, conflicts, rollback, retention, deletion,
+validation failures and concurrent saves.
+
 ## 10. Phasing
 
 ### Phase 0 — Foundation (this is the first mergeable slice)
-- `pkg/tenant` model + validation; `pkg/store` file store with revisions and
-  atomic writes; core/tenant split with `server.yaml` and `tenants/<id>/`.
-- Migration command for the existing `gobelisk.yaml` (tenant `default`).
-- Tenant resolution at ingress; per-tenant runtime for registrations, calls,
-  trunks, queues, agents, DND and parks.
-- RBAC: tokens, roles, bindings, Connect interceptor, audit log; bootstrap admin.
-- Existing RPCs tenant-scoped and authorized.
+- [x] `pkg/tenant` model + validation; `pkg/store` file store with revisions
+      and atomic writes.
+- [ ] Core/tenant split at runtime: `server.yaml` + per-tenant snapshots loaded
+      into `map[tenantID]*TenantRuntime`.
+- [ ] Tenant resolution at ingress; per-tenant runtime for registrations, calls,
+      trunks, queues, agents, DND and parks.
+- [ ] RBAC: OIDC/JWT + API tokens, roles, bindings, Connect interceptor, audit
+      log; bootstrap admin.
+- [ ] Existing RPCs tenant-scoped and authorized.
+- No migration command (decision 6).
 
 Acceptance: two tenants with the same extension number and the same trunk name
 work in isolation; a viewer token cannot call `ApplyTenantConfig`; a write with a
@@ -417,17 +458,16 @@ a call right now" from the API alone.
 CDR query, recording metadata/delete, per-tenant quotas, metrics, RBAC
 custom roles, audit retention, multi-node readiness.
 
-## 11. Decisions needed
+## 11. Decisions (confirmed)
 
-1. **Storage format**: YAML files per tenant (recommended) vs SQLite vs both.
-2. **Token type**: opaque API tokens (recommended) vs JWT vs both.
-3. **Tenant resolution precedence**: socket → trunk → domain (recommended) —
-   confirm the order, especially for shared trunks.
-4. **Dialplan**: structured resources as the source of truth with the text
-   format kept as import/export (recommended), or keep text primary.
-5. **Secret storage**: `secrets.yaml` file (recommended for now) vs vault.
-6. **Migration**: automatic legacy conversion at startup for one release, or
-   require the explicit `migrate` command.
+| # | Decision | Chosen |
+|---|---|---|
+| 1 | Storage format | **YAML** revision snapshots per tenant (implemented in `pkg/store`) |
+| 2 | Authentication | **JWT/OIDC primary**, opaque API tokens as fallback |
+| 3 | Tenant resolution | socket → trunk → SIP domain → default (unchanged) |
+| 4 | Dialplan | structured resources are the source of truth; text is import/export |
+| 5 | Secrets | `secrets.yaml`, mode 0600, referenced by `*_ref` fields |
+| 6 | Migration | none: pre-release, no legacy loader, old flat config rejected |
 
 ## 12. Testing strategy
 
@@ -435,7 +475,7 @@ custom roles, audit retention, multi-node readiness.
   RBAC decision table, tenant resolution precedence.
 - Integration: two tenants end to end (same extension numbers, same trunk
   names), cross-tenant access denied for every service, token rotation/revoke,
-  stale-revision conflict, rollback, migration of a representative legacy config.
+  stale-revision conflict, rollback, OIDC/API-token authentication.
 - Concurrency: parallel applies to one tenant serialise; readers never see a
   partial config.
 - Regression: the existing SIP test suite runs against the default tenant.
