@@ -71,6 +71,8 @@ func (s *Server) featureCode(m sipMsg, dialed string) (intercepted bool, routeTo
 		action = "agent_login"
 	case fc.AgentLogout:
 		action = "agent_logout"
+	case fc.VoicemailCheck:
+		action = "voicemail_check"
 	default:
 		return false, ""
 	}
@@ -80,6 +82,13 @@ func (s *Server) featureCode(m sipMsg, dialed string) (intercepted bool, routeTo
 	if callerExt == "" || s.getReg(callerExt) == nil {
 		s.log.Warn().Str("code", dialed).Str("caller", callerExt).Msg("feature code from unregistered caller")
 		m.respond(buildResponse(req, 403, "Forbidden", nil, ""))
+		return true, ""
+	}
+
+	// Check voicemail immediately via interactive UAS before replay cache.
+	if action == "voicemail_check" {
+		s.log.Info().Str("ext", callerExt).Str("code", dialed).Msg("feature code: voicemail check")
+		s.handleVoicemailCheck(m, callerExt)
 		return true, ""
 	}
 

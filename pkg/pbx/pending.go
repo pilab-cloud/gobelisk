@@ -141,6 +141,7 @@ func (s *Server) relayPending(tx *pendingTx, resp *sip.RawMessage) {
 		} else {
 			// In-dialog hold/resume offer answered.
 			tx.call.applyHoldAnswer(resp.StatusCode < 300)
+			s.syncHoldMOH(tx.call)
 			s.log.Info().
 				Str("callID", tx.call.CallID).
 				Str("leg", tx.leg).

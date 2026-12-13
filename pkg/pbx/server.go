@@ -45,6 +45,7 @@ import (
 	"github.com/devopshaven/gobelisk/pkg/sip"
 	"github.com/devopshaven/gobelisk/pkg/sip/auth"
 	"github.com/devopshaven/gobelisk/pkg/speech"
+	"github.com/devopshaven/gobelisk/pkg/voicemail"
 	"github.com/rs/zerolog"
 )
 
@@ -69,6 +70,7 @@ type Server struct {
 	rules         atomic.Pointer[rules.Engine]
 	webhookSem    chan struct{}
 	webhookWG     sync.WaitGroup
+	uasWG         sync.WaitGroup
 
 	// ringState tracks round-robin / least-recent scheduling for ring groups.
 	ringState *ringgroup.State
@@ -118,6 +120,22 @@ type Server struct {
 	parks      map[int]*parkEntry
 	parkTimers map[int]*time.Timer
 
+	// voicemail storage (lazy-initialized from voicemail.dir)
+	vmMu    sync.Mutex
+	vmStore *voicemail.Store
+
+	// live conference bridges (GOBELISK-37 .. GOBELISK-41)
+	confMu sync.Mutex
+	confs  map[string]*conferenceBridge
+
+	// security hardening: brute-force auth tracking + JSON audit log lock (GOBELISK-62)
+	secMu        sync.Mutex
+	authFailures map[string][]time.Time
+	bannedUntil  map[string]time.Time
+	auditMu      sync.Mutex
+
+	startTime time.Time
+
 	// featureLast replays the answer to a retransmitted feature-code INVITE
 	// instead of executing the action twice (GOBELISK-18).
 	featureMu   sync.Mutex
@@ -131,8 +149,11 @@ type Server struct {
 	trunkWaitMu sync.Mutex
 	trunkWait   map[string]chan *sip.RawMessage
 
-	msgCh  chan sipMsg
-	doneCh chan struct{}
+	msgCh     chan sipMsg
+	doneCh    chan struct{}
+	closeOnce sync.Once
+	listenWG  sync.WaitGroup
+	reqWG     sync.WaitGroup
 
 	// onListen, when set, is called once the UDP socket is bound. Tests use it
 	// to wait for the listener without racing on the server fields.
@@ -208,11 +229,13 @@ type Call struct {
 	// Only the user part ever changes — the dialog tag is preserved.
 	calleeFrom   string
 	extraHeaders map[string]string
+	uasTag       string
 
 	mu       sync.Mutex
 	branches map[string]*ringBranch // top Via branch -> forked INVITE target
 	ringCh   chan ringBranchResp
 	cancelCh chan struct{}
+	dtmfCh   chan string
 
 	// holdOffer is an unanswered hold/resume offer; heldBy is the leg that
 	// currently holds the call (GOBELISK-10).
@@ -283,6 +306,13 @@ func (c *Call) branchesSnapshot() []*ringBranch {
 	return out
 }
 
+// wasCanceled reports whether the call was explicitly canceled before answer.
+func (c *Call) wasCanceled() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Canceled
+}
+
 // canceled reports whether the call was cancelled by the caller.
 func (c *Call) canceled() bool {
 	c.mu.Lock()
@@ -301,11 +331,25 @@ func (c *Call) canceled() bool {
 	}
 }
 
-// cancel signals ring group workers to stop trying members.
+// cancel signals ring group / UAS workers to stop.
 func (c *Call) cancel() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.Canceled = true
+	if !c.Answered {
+		c.Canceled = true
+	}
+	if c.cancelCh != nil {
+		select {
+		case <-c.cancelCh:
+		default:
+			close(c.cancelCh)
+		}
+	}
+}
+
+func (c *Call) closeCancel() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.cancelCh != nil {
 		select {
 		case <-c.cancelCh:
@@ -416,8 +460,9 @@ func NewServer(opts ...ServerOpts) *Server {
 		agents:          newAgentRegistry(),
 		queueStats:      newQueueStatsRegistry(),
 		msgCh:           make(chan sipMsg, 256),
-		doneCh:          make(chan struct{}, 1),
+		doneCh:          make(chan struct{}),
 		webhookSem:      make(chan struct{}, 16),
+		startTime:       time.Now(),
 		log:             zerolog.Nop(),
 	}
 
@@ -474,10 +519,15 @@ func (s *Server) Start() {
 
 // Close closes the server.
 func (s *Server) Close() error {
-	select {
-	case s.doneCh <- struct{}{}:
-	default:
+	s.closeOnce.Do(func() {
+		close(s.doneCh)
+	})
+	var connErr error
+	if s.conn != nil {
+		connErr = s.conn.Close()
 	}
+	s.listenWG.Wait()
+
 	// Drop every call's media path so no relay outlives the server.
 	s.callMu.Lock()
 	calls := make([]*Call, 0, len(s.calls))
@@ -489,6 +539,11 @@ func (s *Server) Close() error {
 	for _, c := range calls {
 		s.finishCall(c)
 	}
+	s.closeAllConferences()
+	s.reqWG.Wait()
+	s.uasWG.Wait()
+	s.webhookWG.Wait()
+
 	s.cdrMu.Lock()
 	if s.cdrExporter != nil && !s.cdrClosed {
 		s.cdrClosed = true
@@ -497,11 +552,7 @@ func (s *Server) Close() error {
 		}
 	}
 	s.cdrMu.Unlock()
-	s.webhookWG.Wait()
-	if s.conn != nil {
-		return s.conn.Close()
-	}
-	return nil
+	return connErr
 }
 
 // ListenUDP starts a UDP server on the specified port.
@@ -524,6 +575,9 @@ func (s *Server) ListenUDP(port int) error {
 
 	s.log.Info().Msgf("server listening on :%d", port)
 
+	s.listenWG.Add(1)
+	defer s.listenWG.Done()
+
 	if s.onListen != nil {
 		s.onListen()
 	}
@@ -535,7 +589,11 @@ func (s *Server) ListenUDP(port int) error {
 		select {
 		case m := <-s.msgCh:
 			if m.msg.Method != "" {
-				go s.handleRequest(m)
+				s.reqWG.Add(1)
+				go func(msg sipMsg) {
+					defer s.reqWG.Done()
+					s.handleRequest(msg)
+				}(m)
 			} else {
 				s.routeResponse(m)
 			}
@@ -584,9 +642,10 @@ func (s *Server) ListenTLS(port int) error {
 	}
 }
 
-// StartAPI serves the management API over Connect (which also speaks gRPC and
-// gRPC-Web on the same port) and recording downloads.
-func (s *Server) StartAPI() error {
+// APIHandler returns the HTTP mux combining Connect/gRPC/gRPC-Web, REST
+// management endpoints (/api/v1/*), device provisioning (/provision/*), and
+// recording downloads (/recordings/*).
+func (s *Server) APIHandler() http.Handler {
 	mux := http.NewServeMux()
 
 	// Bearer-token auth for every management call. Connect shares one
@@ -605,7 +664,7 @@ func (s *Server) StartAPI() error {
 
 	path, handler := gobeliskv1connect.NewManagementHandler(s, connect.WithInterceptors(auth))
 	mux.Handle(path, handler)
-	mux.Handle("/recordings/", http.HandlerFunc(s.handleRecording))
+	s.registerHTTPRoutes(mux)
 
 	// gRPC reflection so grpcurl and friends can discover the service.
 	reflector := grpcreflect.NewStaticReflector(gobeliskv1connect.ManagementName)
@@ -616,7 +675,13 @@ func (s *Server) StartAPI() error {
 
 	// h2c lets gRPC clients use cleartext HTTP/2 (Connect and gRPC-Web work
 	// over HTTP/1.1 without it). TLS serves HTTP/2 natively.
-	root := h2c.NewHandler(mux, &http2.Server{})
+	return h2c.NewHandler(mux, &http2.Server{})
+}
+
+// StartAPI serves the management API over Connect (which also speaks gRPC and
+// gRPC-Web on the same port), REST /api/v1/*, provisioning, and recordings.
+func (s *Server) StartAPI() error {
+	root := s.APIHandler()
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", s.rpcPort),
 		Handler:           root,
@@ -700,6 +765,7 @@ func (s *Server) SetConfig(ctx context.Context, req *connect.Request[gobeliskv1.
 	if err := s.applyConfig(&c); err != nil {
 		return nil, err
 	}
+	s.auditEvent("config_updated", "api", "", "")
 	return connect.NewResponse(&gobeliskv1.SetConfigResponse{Message: "ok"}), nil
 }
 
@@ -711,6 +777,7 @@ func (s *Server) ReloadConfig(ctx context.Context, req *connect.Request[gobelisk
 	if err := s.applyConfig(c); err != nil {
 		return nil, err
 	}
+	s.auditEvent("config_reloaded", "api", "", s.configPath)
 	return connect.NewResponse(&gobeliskv1.ReloadConfigResponse{Message: "ok"}), nil
 }
 
@@ -773,7 +840,7 @@ func (s *Server) CreateRoom(ctx context.Context, req *connect.Request[gobeliskv1
 }
 
 func (s *Server) RemoveRoom(ctx context.Context, req *connect.Request[gobeliskv1.RemoveRoomRequest]) (*connect.Response[gobeliskv1.RemoveRoomResponse], error) {
-	// no delete method; leave as no-op
+	s.rooms.Remove(req.Msg.Name)
 	return connect.NewResponse(&gobeliskv1.RemoveRoomResponse{Message: "ok"}), nil
 }
 
@@ -891,6 +958,7 @@ func (s *Server) ListCalls(ctx context.Context, req *connect.Request[gobeliskv1.
 func (s *Server) handleTCPConn(conn net.Conn, tlsMode bool) {
 	defer conn.Close()
 	reader := bufio.NewReader(conn)
+	var writeMu sync.Mutex
 	for {
 		raw, err := readSIPMessageFromReader(reader)
 		if err != nil {
@@ -906,10 +974,12 @@ func (s *Server) handleTCPConn(conn net.Conn, tlsMode bool) {
 			addr = &net.UDPAddr{IP: ra.IP, Port: ra.Port}
 		}
 		m := sipMsg{msg: &rm, addr: addr, raw: raw, conn: conn, respond: func(msg string) {
-			conn.Write([]byte(msg))
+			writeMu.Lock()
+			_, _ = conn.Write([]byte(msg))
+			writeMu.Unlock()
 		}}
 		if rm.Method != "" {
-			s.handleRequest(m)
+			go s.handleRequest(m)
 		} else {
 			s.routeResponse(m)
 		}
@@ -975,6 +1045,11 @@ func (s *Server) readLoop(conn *net.UDPConn) {
 	for {
 		n, addr, err := conn.ReadFromUDP(buf)
 		if err != nil {
+			select {
+			case <-s.doneCh:
+				return
+			default:
+			}
 			s.log.Error().Err(err).Msg("udp read error")
 			continue
 		}
@@ -984,12 +1059,13 @@ func (s *Server) readLoop(conn *net.UDPConn) {
 			s.log.Error().Err(err).Msg("failed to unmarshal SIP message")
 			continue
 		}
-		localConn := s.conn
-		s.msgCh <- sipMsg{msg: &rm, addr: addr, raw: b, respond: func(m string) {
-			if localConn != nil {
-				localConn.WriteToUDP([]byte(m), addr)
-			}
-		}}
+		select {
+		case s.msgCh <- sipMsg{msg: &rm, addr: addr, raw: b, respond: func(m string) {
+			_, _ = conn.WriteToUDP([]byte(m), addr)
+		}}:
+		case <-s.doneCh:
+			return
+		}
 	}
 }
 
@@ -1023,6 +1099,15 @@ func (s *Server) handleRequest(m sipMsg) {
 		s.handleMessaging(m)
 	case "SUBSCRIBE":
 		m.respond(buildResponse(req, 202, "Accepted", nil, ""))
+		if strings.Contains(strings.ToLower(getHeader(req, "Event")), "message-summary") {
+			subExt := userFromURI(req.Target)
+			if subExt == "" {
+				subExt = userFromURI(getHeader(req, "From"))
+			}
+			if subExt != "" {
+				go s.notifyMWI(subExt)
+			}
+		}
 	case "NOTIFY":
 		s.handleNotify(m)
 	case "REFER":
@@ -1036,6 +1121,14 @@ func (s *Server) handleRequest(m sipMsg) {
 
 func (s *Server) handleRegister(m sipMsg) {
 	req := m.msg
+	if s.checkBanned(m) {
+		return
+	}
+
+	ext := userFromURI(getHeader(req, "To"))
+	if ext == "" {
+		ext = userFromURI(req.Target)
+	}
 
 	// Pluggable authentication
 	authHeader := getHeader(req, "Authorization")
@@ -1050,14 +1143,11 @@ func (s *Server) handleRegister(m sipMsg) {
 		}
 		if err := s.auth.Authenticate(authHeader); err != nil {
 			s.log.Warn().Err(err).Msg("registration auth failed")
+			s.recordAuthFailure(m, "REGISTER", ext)
 			m.respond(buildResponse(req, 403, "Forbidden", nil, ""))
 			return
 		}
-	}
-
-	ext := userFromURI(getHeader(req, "To"))
-	if ext == "" {
-		ext = userFromURI(req.Target)
+		s.clearAuthFailures(m)
 	}
 
 	// Source ACL (GOBELISK-62): registration from a network the extension is
@@ -1093,6 +1183,7 @@ func (s *Server) handleRegister(m sipMsg) {
 	}
 	extra["Expires"] = "3600"
 	m.respond(buildResponse(req, 200, "OK", extra, ""))
+	go s.notifyMWI(ext)
 }
 
 func (s *Server) handleMessaging(m sipMsg) {
@@ -1145,6 +1236,10 @@ func (s *Server) handleInfo(m sipMsg) {
 
 	if signal == "" {
 		return
+	}
+
+	if call := s.getCall(callID); call != nil {
+		call.pushDTMF(signal)
 	}
 
 	complete, pin := s.ivr.HandleDigit(callID, signal)
@@ -1220,8 +1315,14 @@ func (s *Server) handleInvite(m sipMsg) {
 		dialed = userFromURI(getHeader(req, "To"))
 	}
 
-	// Source ACL (GOBELISK-62): trunk and extension networks decide whether
-	// this INVITE may enter the dialplan at all.
+	// Source ACL & Security Hardening (GOBELISK-62): brute-force ban, SRTP
+	// policy, and trunk/extension ACLs decide whether this INVITE may enter.
+	if s.checkBanned(m) {
+		return
+	}
+	if !s.checkSRTP(m) {
+		return
+	}
 	if s.aclDenied(m, "call", userFromURI(getHeader(req, "From")), s.callNetworks(m.addr)) {
 		return
 	}
@@ -1297,6 +1398,38 @@ routing:
 		}
 		if res.queue != "" {
 			s.handleQueueInvite(m, res.queue, calleeFrom)
+			return
+		}
+		if res.announcement != "" {
+			s.handleAnnouncementInvite(m, res.announcement)
+			return
+		}
+		if res.menu != "" {
+			s.handleIVRInvite(m, res.menu)
+			return
+		}
+		if res.paging != "" {
+			s.handlePagingInvite(m, res.paging)
+			return
+		}
+		if res.disa {
+			s.handleDISAInvite(m)
+			return
+		}
+		if res.callback {
+			s.handleCallbackInvite(m, res.callbackTarget)
+			return
+		}
+		if res.voicemail != "" {
+			s.handleVoicemailDeposit(m, res.voicemail)
+			return
+		}
+		if res.conference != "" {
+			s.handleConferenceInvite(m, res.conference)
+			return
+		}
+		if res.monitorMode != "" {
+			s.handleMonitorInvite(m, res.monitorMode, res.monitorTarget)
 			return
 		}
 		if res.parkEmpty {
@@ -1510,6 +1643,10 @@ routing:
 				s.removePending(branch)
 				s.removeCall(callID)
 				return
+			case <-s.doneCh:
+				s.removePending(branch)
+				s.removeCall(callID)
+				return
 			case <-legTimer:
 				m.respond(buildResponse(req, 408, "Request Timeout", nil, ""))
 				s.removeCall(callID)
@@ -1668,6 +1805,8 @@ func (s *Server) ringSimultaneousFor(m sipMsg, call *Call, members []*Registrati
 			}
 		case <-call.cancelCh:
 			return nil, nil
+		case <-s.doneCh:
+			return nil, nil
 		case <-timeout:
 			return nil, nil
 		}
@@ -1715,6 +1854,8 @@ func (s *Server) ringSequentialFor(m sipMsg, call *Call, members []*Registration
 					next = true
 				}
 			case <-call.cancelCh:
+				return nil, nil
+			case <-s.doneCh:
 				return nil, nil
 			case <-deadline:
 				next = true
@@ -1848,6 +1989,7 @@ func (s *Server) handleBye(m sipMsg) {
 			if slot, ok := s.freeParkByCallID(callID); ok {
 				s.log.Info().Str("callID", callID).Int("slot", slot).Msg("parked call hung up")
 			}
+			call.closeCancel()
 			s.removeCall(callID)
 			return
 		}
@@ -2040,6 +2182,7 @@ func (s *Server) finishCall(c *Call) {
 
 	c.closeMediaRelay()
 	rec := callSummary(c)
+	c.closeCancel()
 	s.exportCDRRecord(c.CallID, rec)
 	s.evalCallEndRule(c, rec)
 

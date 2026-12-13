@@ -173,7 +173,7 @@ func (s *Server) evalCallEndRule(c *Call, rec cdr.Record) {
 		Inbound:          c.Inbound,
 		Direction:        string(rec.Direction),
 		Answered:         c.Answered,
-		Canceled:         c.canceled(),
+		Canceled:         c.wasCanceled(),
 		Duration:         rec.Duration,
 		BillableDuration: rec.BillableDuration,
 		State:            ruleState{s: s},

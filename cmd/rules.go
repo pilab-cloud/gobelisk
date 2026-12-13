@@ -20,9 +20,9 @@ type cliRuleState struct {
 	trunk      string
 }
 
-func (s cliRuleState) IsRegistered(ext string) bool   { return s.registered[ext] }
-func (s cliRuleState) IsBusy(ext string) bool         { return s.busy[ext] }
-func (s cliRuleState) IsDND(ext string) bool          { return s.dnd[ext] }
+func (s cliRuleState) IsRegistered(ext string) bool    { return s.registered[ext] }
+func (s cliRuleState) IsBusy(ext string) bool          { return s.busy[ext] }
+func (s cliRuleState) IsDND(ext string) bool           { return s.dnd[ext] }
 func (s cliRuleState) TrunkByAddr(*net.UDPAddr) string { return s.trunk }
 
 type ruleTestOpts struct {

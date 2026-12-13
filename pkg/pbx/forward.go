@@ -4,6 +4,7 @@ import (
 	"net"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/devopshaven/gobelisk/pkg/config"
@@ -46,6 +47,17 @@ type dialResult struct {
 	queue string
 	// ruleCallerID carries a caller ID override produced by a dialplan rule.
 	ruleCallerID string
+	// Terminating / PBX app targets.
+	announcement   string
+	menu           string
+	paging         string
+	disa           bool
+	callback       bool
+	callbackTarget string
+	voicemail      string
+	conference     string
+	monitorMode    string
+	monitorTarget  string
 }
 
 // dndEnabled reports whether ext has Do Not Disturb on. The runtime set is
@@ -141,6 +153,53 @@ func (s *Server) resolveCallee(m *sipMsg, dialed string, hops *int) (*dialResult
 			dialed = res.Destination
 			*hops++
 			continue
+		}
+
+		if target.Type == dialplan.TargetAnnouncement {
+			return &dialResult{announcement: target.Value, target: target, ruleCallerID: ruleCallerID}, true
+		}
+
+		if target.Type == dialplan.TargetPaging {
+			return &dialResult{paging: target.Value, target: target, ruleCallerID: ruleCallerID}, true
+		}
+
+		if target.Type == dialplan.TargetDISA {
+			return &dialResult{disa: true, target: target, ruleCallerID: ruleCallerID}, true
+		}
+
+		if target.Type == dialplan.TargetCallback {
+			return &dialResult{callback: true, callbackTarget: target.Value, target: target, ruleCallerID: ruleCallerID}, true
+		}
+
+		if target.Type == dialplan.TargetVoicemail {
+			box := target.Value
+			if box == "" {
+				box = dialed
+			}
+			return &dialResult{voicemail: box, target: target, ruleCallerID: ruleCallerID}, true
+		}
+
+		if target.Type == dialplan.TargetConference {
+			room := target.Value
+			if room == "" {
+				room = dialed
+			}
+			return &dialResult{conference: room, target: target, ruleCallerID: ruleCallerID}, true
+		}
+
+		if target.Type == dialplan.TargetMonitor {
+			mode, ext, _ := strings.Cut(target.Value, ":")
+			return &dialResult{monitorMode: mode, monitorTarget: ext, target: target, ruleCallerID: ruleCallerID}, true
+		}
+
+		if target.Type == dialplan.TargetMenu {
+			// If the menu is not mapped to an external IVR extension, terminate
+			// inside Gobelisk's built-in IVR UAS (GOBELISK-28/30/55).
+			if _, mapped := s.dialPlan.Menus[target.Value]; !mapped {
+				if _, ok := s.ivr.Get(target.Value); ok {
+					return &dialResult{menu: target.Value, target: target, ruleCallerID: ruleCallerID}, true
+				}
+			}
 		}
 
 		if target.Type == dialplan.TargetRingGroup {
@@ -276,6 +335,12 @@ func (s *Server) resolveCallee(m *sipMsg, dialed string, hops *int) (*dialResult
 						ruleCallerID: ruleCallerID,
 					}, true
 				}
+			}
+			// Offline extension voicemail fallback (GOBELISK-31): if voicemail
+			// is enabled and the extension exists, deposit directly.
+			if s.hasVoicemailBox(calleeExt) {
+				s.log.Info().Str("callee", calleeExt).Msg("callee offline, sending to voicemail")
+				return &dialResult{voicemail: calleeExt, target: target, ruleCallerID: ruleCallerID}, true
 			}
 			m.respond(buildResponse(req, 404, "Not Found", nil, ""))
 			return nil, false

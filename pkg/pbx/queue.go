@@ -3,6 +3,7 @@ package pbx
 import (
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/devopshaven/gobelisk/pkg/config"
@@ -89,9 +90,13 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 	}()
 
 	m.respond(buildResponse(req, 100, "Trying", nil, ""))
-	// The caller is queued: ringback until an agent picks up (MOH is
-	// GOBELISK-56).
-	m.respond(buildResponse(req, 180, "Ringing", nil, ""))
+	// The caller is queued: stream Music on Hold when configured with SDP,
+	// otherwise ringback until an agent picks up (GOBELISK-56).
+	stopMOH := s.startQueueMOH(m, call)
+	defer stopMOH()
+	if !s.mohEnabled() || strings.TrimSpace(req.Body) == "" {
+		m.respond(buildResponse(req, 180, "Ringing", nil, ""))
+	}
 
 	strategy := dialplan.RingStrategy(q.QueueStrategy())
 	ringTimeout := q.QueueRingTimeout(s.ringTimeout())
@@ -111,6 +116,7 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 				winner, winnerResp = s.ringSequentialFor(m, call, members, ringTimeout)
 			}
 			if winner != nil {
+				stopMOH()
 				s.cancelRingBranches(req, call, winner)
 				call.clearBranches()
 				answered = true
@@ -137,6 +143,8 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 
 		select {
 		case <-call.cancelCh:
+			return
+		case <-s.doneCh:
 			return
 		case <-deadline:
 			call.mu.Lock()

@@ -18,7 +18,7 @@ func callSummary(c *Call) cdr.Record {
 	switch {
 	case c.Answered:
 		status = cdr.StatusAnswered
-	case c.canceled():
+	case c.wasCanceled():
 		status = cdr.StatusCanceled
 	}
 

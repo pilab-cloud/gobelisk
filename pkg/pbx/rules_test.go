@@ -218,10 +218,10 @@ func TestRulesOnResponseAndOnCallEndWebhookAndNamedDialplan(t *testing.T) {
 	cfg := config.Default()
 	cfg.Rules.Named = map[string]config.RuleConfig{
 		"vip_check": {
-			When:         `FromUser() == "300"`,
-			CallerID:     "VIP-300",
-			SetHeaders:   map[string]string{"X-Named": "yes"},
-			Destination:  "100",
+			When:        `FromUser() == "300"`,
+			CallerID:    "VIP-300",
+			SetHeaders:  map[string]string{"X-Named": "yes"},
+			Destination: "100",
 		},
 	}
 	cfg.Rules.OnResponse = []config.RuleConfig{
