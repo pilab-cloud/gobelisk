@@ -93,6 +93,7 @@ Gobelisk is built with a modular architecture, separating concerns for maximum f
 - **`pkg/sip/`** - Complete SIP protocol implementation
 - **`pkg/pbx/`** - Core PBX server logic and call handling
 - **`pkg/dialplan/`** - Call routing and dialplan engine
+- **`pkg/rules/`** - Goroutine-safe programmable SIP rules engine (`expr-lang`) — see [docs/rules.md](docs/rules.md)
 - **`pkg/ivr/`** - Interactive Voice Response system
 - **`pkg/rooms/`** - Conference room management
 - **`pkg/speech/`** - Pluggable speech-to-text / text-to-speech engine (no-op by default)
