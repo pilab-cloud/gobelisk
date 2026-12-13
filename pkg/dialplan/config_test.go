@@ -77,11 +77,19 @@ func TestParseRingGroupTarget(t *testing.T) {
 }
 
 func TestParseRingGroupRouteAction(t *testing.T) {
-	dp := applyTestConfig(t, "route 700 -> ringgroup sales\n")
+	dp := applyTestConfig(t, "route 700 -> ringgroup sales\nroute 800 -> rule vip_route\n")
 
 	got := dp.Parse("700")
 	if got.Type != TargetRingGroup || got.Value != "sales" {
 		t.Errorf("Parse(700) = {%s %s}, want {ringgroup sales}", got.Type, got.Value)
+	}
+	got = dp.Parse("800")
+	if got.Type != TargetRule || got.Value != "vip_route" {
+		t.Errorf("Parse(800) = {%s %s}, want {rule vip_route}", got.Type, got.Value)
+	}
+	got = dp.Parse("rule:vip_route")
+	if got.Type != TargetRule || got.Value != "vip_route" {
+		t.Errorf("Parse(rule:vip_route) = {%s %s}, want {rule vip_route}", got.Type, got.Value)
 	}
 }
 

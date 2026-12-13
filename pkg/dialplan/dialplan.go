@@ -21,8 +21,10 @@ const (
 	// is sent to the condition's in-window destination, or to its
 	// Otherwise destination outside the window (GOBELISK-19).
 	TargetTimeCondition TargetType = "timecondition"
-	TargetService       TargetType = "service"
-	TargetUnknown       TargetType = "unknown"
+	// TargetRule invokes a named expr-lang rule defined under rules.named.
+	TargetRule    TargetType = "rule"
+	TargetService TargetType = "service"
+	TargetUnknown TargetType = "unknown"
 )
 
 // RingStrategy selects how a ring group distributes an incoming call.
@@ -161,6 +163,12 @@ func (d *DialPlan) Parse(input string) Target {
 						t.Value = fields[1]
 					}
 					return t
+				case "rule":
+					t.Type = TargetRule
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
 				case "hangup":
 					t.Type = TargetService
 					t.Value = "hangup"
@@ -223,6 +231,11 @@ func (d *DialPlan) Parse(input string) Target {
 	case strings.HasPrefix(input, "service:"):
 		name := strings.TrimPrefix(input, "service:")
 		t.Type = TargetService
+		t.Value = name
+		return t
+	case strings.HasPrefix(input, "rule:"):
+		name := strings.TrimPrefix(input, "rule:")
+		t.Type = TargetRule
 		t.Value = name
 		return t
 	}

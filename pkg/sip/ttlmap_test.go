@@ -3,6 +3,7 @@ package sip
 import (
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,12 +12,12 @@ import (
 
 // mockCloser is a mock implementation of io.Closer.
 type mockCloser struct {
-	closed bool
+	closed atomic.Bool
 }
 
 // Close implements the io.Closer interface.
 func (c *mockCloser) Close() error {
-	c.closed = true
+	c.closed.Store(true)
 	return nil
 }
 
@@ -46,22 +47,24 @@ func TestTTLMap(t *testing.T) {
 
 		// Create a new TTLMap using the mock io.Closer
 		m := NewTTLMap[string, any](1)
+		defer func() { _ = m.Close() }()
 		m.Put("key2", mockCloser)
 
 		// Wait for the item to expire
 		time.Sleep(2 * time.Second)
 
 		// Give the expiration goroutine time to invoke Close.
-		for i := 0; i < 50 && !mockCloser.closed; i++ {
+		for i := 0; i < 50 && !mockCloser.closed.Load(); i++ {
 			time.Sleep(20 * time.Millisecond)
 		}
 
 		// Check if the Close method was called on the mock io.Closer
-		assert.True(t, mockCloser.closed)
+		assert.True(t, mockCloser.closed.Load())
 	})
 
 	t.Run("TestConcurrency", func(t *testing.T) {
 		m := NewTTLMap[string, string](1)
+		defer func() { _ = m.Close() }()
 		// Test concurrency
 		var wg sync.WaitGroup
 		for i := 0; i < 100; i++ {

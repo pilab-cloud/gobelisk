@@ -6,21 +6,8 @@ import (
 	"github.com/devopshaven/gobelisk/pkg/cdr"
 )
 
-// exportCDR writes one record for a finished call (GOBELISK-49). Status is
-// derived from how the call ended: answered, cancelled before answer, or
-// never answered. Ring and billable durations are only set when there was an
-// answer.
-func (s *Server) exportCDR(c *Call) {
-	if c == nil {
-		return
-	}
-	s.cdrMu.Lock()
-	defer s.cdrMu.Unlock()
-	if s.cdrExporter == nil || s.cdrClosed {
-		// The server is shutting down; a late record is dropped rather than
-		// racing the exporter close.
-		return
-	}
+// callSummary builds the CDR record snapshot for a finished call.
+func callSummary(c *Call) cdr.Record {
 	end := time.Now()
 	start := c.StartTime
 	if start.IsZero() {
@@ -72,8 +59,30 @@ func (s *Server) exportCDR(c *Call) {
 	if len(meta) > 0 {
 		rec.Metadata = meta
 	}
+	return rec
+}
 
+// exportCDR writes one record for a finished call (GOBELISK-49). Status is
+// derived from how the call ended: answered, cancelled before answer, or
+// never answered. Ring and billable durations are only set when there was an
+// answer.
+func (s *Server) exportCDR(c *Call) {
+	if c == nil {
+		return
+	}
+	rec := callSummary(c)
+	s.exportCDRRecord(c.CallID, rec)
+}
+
+func (s *Server) exportCDRRecord(callID string, rec cdr.Record) {
+	s.cdrMu.Lock()
+	defer s.cdrMu.Unlock()
+	if s.cdrExporter == nil || s.cdrClosed {
+		// The server is shutting down; a late record is dropped rather than
+		// racing the exporter close.
+		return
+	}
 	if err := s.cdrExporter.Export(rec); err != nil {
-		s.log.Warn().Err(err).Str("callID", c.CallID).Msg("cannot export CDR")
+		s.log.Warn().Err(err).Str("callID", callID).Msg("cannot export CDR")
 	}
 }

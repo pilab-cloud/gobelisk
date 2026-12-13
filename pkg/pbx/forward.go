@@ -44,6 +44,8 @@ type dialResult struct {
 	peer *meeting.BridgePeer
 	// queue is set when the dialed destination is a call queue (GOBELISK-42).
 	queue string
+	// ruleCallerID carries a caller ID override produced by a dialplan rule.
+	ruleCallerID string
 }
 
 // dndEnabled reports whether ext has Do Not Disturb on. The runtime set is
@@ -116,14 +118,33 @@ func (s *Server) outboundDial(dialed string) (*trunkState, string, config.Outbou
 // It sends its own error responses (603 DND, 404 unregistered, 486 busy,
 // 508 forwarding loop), so ok=false means the caller must return; a non-nil
 // result must be dispatched by the caller (ring group vs single callee).
-func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult, bool) {
+func (s *Server) resolveCallee(m *sipMsg, dialed string, hops *int) (*dialResult, bool) {
 	req := m.msg
+	ruleCallerID := ""
 	for *hops < maxForwardHops {
 		target := s.dialPlan.Parse(dialed)
 		s.log.Debug().Str("dialed", dialed).Str("targetType", string(target.Type)).Str("targetValue", target.Value).Msg("dialplan resolved")
 
+		if target.Type == dialplan.TargetRule {
+			res, found, replied := s.evalNamedRule(m, target.Value, dialed)
+			if replied {
+				return nil, false
+			}
+			if !found || res.Destination == "" {
+				s.log.Warn().Str("rule", target.Value).Str("dialed", dialed).Msg("dialplan rule produced no route")
+				m.respond(buildResponse(req, 404, "Not Found", nil, ""))
+				return nil, false
+			}
+			if res.CallerID != "" {
+				ruleCallerID = res.CallerID
+			}
+			dialed = res.Destination
+			*hops++
+			continue
+		}
+
 		if target.Type == dialplan.TargetRingGroup {
-			return &dialResult{ringGroup: target.Value, target: target}, true
+			return &dialResult{ringGroup: target.Value, target: target, ruleCallerID: ruleCallerID}, true
 		}
 
 		// Call queues (GOBELISK-42): the caller waits for an agent instead of
@@ -131,7 +152,7 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 		if target.Type == dialplan.TargetQueue {
 			if cfg := s.config(); cfg != nil {
 				if q := cfg.Queue(target.Value); q != nil {
-					return &dialResult{queue: q.Name, target: target}, true
+					return &dialResult{queue: q.Name, target: target, ruleCallerID: ruleCallerID}, true
 				}
 			}
 			s.log.Warn().Str("queue", target.Value).Msg("unknown queue")
@@ -148,10 +169,11 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 					Str("peer", peer.String()).
 					Msg("routing meeting to bridge peer")
 				return &dialResult{
-					target:     target,
-					calleeExt:  "meeting:" + target.Value,
-					peer:       peer,
-					dialNumber: target.Value,
+					target:       target,
+					calleeExt:    "meeting:" + target.Value,
+					peer:         peer,
+					dialNumber:   target.Value,
+					ruleCallerID: ruleCallerID,
 				}, true
 			}
 		}
@@ -246,11 +268,12 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 						cid = tr.cfg.CallerID
 					}
 					return &dialResult{
-						target:     target,
-						calleeExt:  tr.cfg.Name,
-						trunk:      tr,
-						dialNumber: number,
-						callerID:   cid,
+						target:       target,
+						calleeExt:    tr.cfg.Name,
+						trunk:        tr,
+						dialNumber:   number,
+						callerID:     cid,
+						ruleCallerID: ruleCallerID,
 					}, true
 				}
 			}
@@ -286,11 +309,12 @@ func (s *Server) resolveCallee(m sipMsg, dialed string, hops *int) (*dialResult,
 		}
 
 		return &dialResult{
-			target:      target,
-			calleeExt:   calleeExt,
-			reg:         reg,
-			callWaiting: callWaiting,
-			fwd:         fwd,
+			target:       target,
+			calleeExt:    calleeExt,
+			reg:          reg,
+			callWaiting:  callWaiting,
+			fwd:          fwd,
+			ruleCallerID: ruleCallerID,
 		}, true
 	}
 

@@ -139,7 +139,9 @@ func (s *Server) handleQueueInvite(m sipMsg, name, calleeFrom string) {
 		case <-call.cancelCh:
 			return
 		case <-deadline:
+			call.mu.Lock()
 			call.Overflowed = true
+			call.mu.Unlock()
 			s.queueStats.overflowed(name, time.Since(call.StartTime))
 			s.overflowQueue(m, q, callID)
 			return

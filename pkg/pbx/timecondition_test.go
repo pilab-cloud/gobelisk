@@ -1,6 +1,7 @@
 package pbx
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +20,9 @@ timecondition hours group office -> 101 else 102
 `); err != nil {
 		t.Fatalf("ApplyConfig: %v", err)
 	}
-	dp.Now = func() time.Time { return time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC) } // Wednesday
+	var clock atomic.Int64
+	clock.Store(time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC).UnixNano()) // Wednesday
+	dp.Now = func() time.Time { return time.Unix(0, clock.Load()).UTC() }
 
 	server := startServer(t, cfg, dp)
 
@@ -38,7 +41,7 @@ timecondition hours group office -> 101 else 102
 	caller.expect("486", 2*time.Second)
 
 	// Outside office hours (weekend) the same dial string routes to 102.
-	dp.Now = func() time.Time { return time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC) } // Saturday
+	clock.Store(time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC).UnixNano()) // Saturday
 	caller.send(invite("tc-outside", "100", "hours", caller.addr, server), server)
 	caller.expect("100 Trying", 2*time.Second)
 	inv = ua102.expect("INVITE", 2*time.Second)

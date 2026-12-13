@@ -12,7 +12,7 @@ Most embedded scripting engines (Lua `LState`, JS VMs, Python) carry heavy runti
 | :--- | :--- | :--- |
 | **Goroutine safety** | Single VM state is **not** goroutine-safe; requires `sync.Pool` or locks across SIP workers | Compiled `*vm.Program` bytecode is **immutable** and 100% goroutine-safe with zero locks |
 | **Packet serialization** | Often builds a fresh `map[string]any` / table of all headers and body per request | Passes a thin `*rules.Context` pointer with **lazy, on-demand** header/URI accessors |
-| **Zero-rule overhead** | Hook setup still enters VM boundary if unchecked | `HasOnRequest()` / `HasOnRegister()` / `HasOnRoute()` short-circuit with zero allocations |
+| **Zero-rule overhead** | Hook setup still enters VM boundary if unchecked | `HasOnRequest()` / `HasOnRegister()` / `HasOnRoute()` / `HasOnResponse()` / `HasOnCallEnd()` short-circuit with zero allocations |
 | **Type & syntax safety** | Typos and wrong return types surface only at runtime when a rare call hits that branch | Expressions are **type-checked and compiled** at startup and before hot-reload (`expr.AsBool()`, `expr.AsKind(reflect.String)`) |
 | **Execution bounds** | User scripts can hang SIP goroutines with infinite loops | Expression-only evaluation has no unbounded loops, keeping signaling latency predictable |
 | **Hot reload** | Requires draining or replacing VM pools carefully | Config and compiled rules swap atomically (`atomic.Pointer`) with no call drops |
@@ -30,7 +30,7 @@ Gobelisk spawns a goroutine per incoming UDP datagram (`ListenUDP`) and per TCP/
 
 ## Request Lifecycle & Hook Order
 
-Rules attach to three explicit lifecycle hooks in `pkg/pbx`:
+Rules attach to five lifecycle hooks plus reusable named rules (`rules.named`) in `pkg/pbx`:
 
 ```mermaid
 flowchart TD
@@ -48,7 +48,9 @@ flowchart TD
     IND -->|no| PRE["Source ACL -> Feature Codes -> Inbound DID Route"]
     PRE --> H3["3. Hook: on_route"]
     H3 -->|reply matched| R3["Send SIP Response & Stop"]
-    H3 -->|continue / rewrite| RES["resolveCallee: Dialplan, DND, Forwarding, Ring Groups, Queues, Outbound Trunks"]
+    H3 -->|continue / rewrite| RES["resolveCallee: Dialplan (incl. rule <name>), DND, Forwarding, Ring Groups, Queues, Trunks"]
+    RES --> H4["4. Hook: on_response (far-leg responses >= 180)"]
+    H4 --> END["5. Hook: on_call_end (when call finishes)"]
 ```
 
 ### Exact Semantics of Each Hook
@@ -62,14 +64,27 @@ flowchart TD
 2. **`on_register`** (`handleRegister` in `pkg/pbx/server.go`):
    - Runs **after** Digest authentication (`auth`) and `security` source ACLs, and **before** storing the contact in the registration table.
    - Ideal for extension-level registration policies, User-Agent allowlists, or blocking specific extensions from registering from certain networks.
-   - `Dialed()` and `TargetUser()` / `ToUser()` can be used; in `on_register`, `Dialed()` is pre-populated with the resolved extension (`ext`).
+   - `Dialed()` is pre-populated with the resolved extension (`ext`).
    - `destination` / `caller_id` actions are **not allowed** in `on_register` (caught at compile time).
 
 3. **`on_route`** (`handleInvite` in `pkg/pbx/server.go`):
    - Runs for **initial out-of-dialog `INVITE`s** right after Source ACLs, Feature Codes (`*78`, `*79`, `*70`, `*81`, `*82`), and `inbound_routes` DID matching, and **before** `resolveCallee`.
    - `Dialed()` reflects the current destination (including any DID rewrite performed by `inbound_routes`), while `TargetUser()` preserves the original Request-URI user.
-   - Supports immediate replies (e.g. `302 Moved Temporarily`, `403 Forbidden`, `486 Busy Here`, `603 Declined`), destination overrides (`destination` / `destination_expr`), caller ID rewrites (`caller_id` / `caller_id_expr`), and outbound header mutations.
+   - Supports immediate replies (`302`, `403`, `486`, `603`, etc.), destination overrides (`destination` / `destination_expr`), caller ID rewrites (`caller_id` / `caller_id_expr`), and outbound header mutations.
    - Outbound header mutations set in `on_request` / `on_route` also propagate into **ring-group** and **call-queue** forked `INVITE`s (`sendRingInvite`), as well as **no-answer forwarding hops**.
+
+4. **`named` rules from Dialplan** (`resolveCallee` in `pkg/pbx/forward.go`):
+   - Define reusable rules under `rules.named.<name>` and invoke them selectively from the decision language via `route <pattern> -> rule <name>` (or `rule:<name>`).
+   - Supports the exact same actions as `on_route` (including `reply`, `destination`, `caller_id`, and headers) and participates in forwarding hop-limit protection (`maxForwardHops = 5`).
+
+5. **`on_response`** (`relayedResponseBody` in `pkg/pbx/hold.go` / `pkg/pbx/pending.go`):
+   - Runs before relaying far-leg SIP responses (`>= 180`, including ring-group and queue winning answers).
+   - Inspects `StatusCode()`, `StatusDesc()`, `Leg()`, `IsSuccess()`, and response headers; can inject/strip headers on the relayed response (`set_headers`, `remove_headers`) or replace the response altogether with `reply` (e.g., turning a downstream `503` into `480`).
+
+6. **`on_call_end`** (`finishCall` in `pkg/pbx/server.go`):
+   - Runs once when a call finishes alongside CDR export.
+   - Inspects `Answered()`, `Canceled()`, `Direction()`, `DurationSeconds()`, `BillableSeconds()`, `Queue()`, `Extension()`, `Trunk()`, `Dialed()`, and `FromUser()`, and can emit structured `log` entries or trigger bounded asynchronous HTTP `webhook` notifications.
+   - `reply`, `destination`, and `caller_id` actions are **not allowed** in `on_call_end`.
 
 ---
 
@@ -82,6 +97,9 @@ rules:
   on_request: []
   on_register: []
   on_route: []
+  on_response: []
+  on_call_end: []
+  named: {}
 ```
 
 ### `RuleConfig` Fields
@@ -91,14 +109,16 @@ rules:
 | `name` | `string` | All | Rule identifier shown in logs and compile error messages. |
 | `enabled` | `*bool` | All | Set `false` to skip compiling/running the rule (`nil` defaults to `true`). |
 | `when` | `string` | All | `expr-lang` **boolean** expression (`expr.AsBool()`). Empty string means always match. |
-| `reply` | `*RuleReply` | All | Immediately respond with a SIP status and stop rule evaluation. |
-| `destination` | `string` | `on_route` | Static dialplan target override (e.g. `"100"`, `"queue support"`, `"ringgroup sales"`, `"timecondition office"`). Mutually exclusive with `destination_expr`. |
-| `destination_expr` | `string` | `on_route` | `expr-lang` **string** expression evaluated when the rule matches. Empty result `""` leaves the current destination unchanged. |
-| `caller_id` | `string` | `on_route` | Static user part override for the callee-leg `From` header (preserves display name, host, and dialog `tag=`). Mutually exclusive with `caller_id_expr`. |
-| `caller_id_expr` | `string` | `on_route` | `expr-lang` **string** expression for dynamic caller ID rewriting. Empty result `""` leaves `From` unchanged. |
-| `set_headers` | `map[string]string` | All | Static SIP headers added/overridden on the forwarded request and visible to later rules. |
+| `reply` | `*RuleReply` | All except `on_call_end` | Immediately respond with a SIP status and stop rule evaluation. |
+| `destination` | `string` | `on_route`, `named` | Static dialplan target override (e.g. `"100"`, `"queue support"`, `"ringgroup sales"`, `"timecondition office"`). Mutually exclusive with `destination_expr`. |
+| `destination_expr` | `string` | `on_route`, `named` | `expr-lang` **string** expression evaluated when the rule matches. Empty result `""` leaves the current destination unchanged. |
+| `caller_id` | `string` | `on_route`, `named` | Static user part override for the callee-leg `From` header (preserves display name, host, and dialog `tag=`). Mutually exclusive with `caller_id_expr`. |
+| `caller_id_expr` | `string` | `on_route`, `named` | `expr-lang` **string** expression for dynamic caller ID rewriting. Empty result `""` leaves `From` unchanged. |
+| `set_headers` | `map[string]string` | All | Static SIP headers added/overridden on the forwarded request/response and visible to later rules. |
 | `set_header_exprs` | `map[string]string` | All | Dynamic header expressions (`expr-lang` **string**). Header names cannot duplicate keys in `set_headers` (case-insensitive). |
-| `remove_headers` | `[]string` | All | SIP header names (case-insensitive) to strip from the request and from prior rule overrides. |
+| `remove_headers` | `[]string` | All | SIP header names (case-insensitive) to strip from the request/response and from prior rule overrides. |
+| `log` | `string` | All | `expr-lang` **string** expression emitted as an `INFO` log line when matched. |
+| `webhook` | `*RuleWebhook` | All | Bounded asynchronous HTTP callout (`url`, `method`, `headers`, `body_expr`, `timeout_seconds`). |
 | `stop` | `*bool` | All | Stop evaluating remaining rules in the same hook on match. If omitted (`nil`): defaults to **`true`** when `reply`, `destination`, or `destination_expr` is set; **`false`** otherwise. |
 
 ### `RuleReply` Fields
@@ -134,8 +154,10 @@ Every method below is defined on `*rules.Context` and evaluated lazily on demand
 | :--- | :--- | :--- | :--- |
 | `Method()` | `string` | Raw field | SIP method (`"INVITE"`, `"REGISTER"`, `"OPTIONS"`, `"MESSAGE"`, ...). |
 | `RequestURI()` | `string` | Raw field | Full Request-URI from the SIP start line. |
-| `Header(name)` | `string` | Direct lookup | Case-insensitive header value (reflects earlier `set_headers` / `remove_headers` mutations). |
+| `Header(name)` | `string` | Direct lookup | Case-insensitive header value (reflects earlier `set_headers` / `remove_headers` mutations; falls back to raw packet scan if `Msg` is nil). |
 | `GetHeader(name)` | `string` | Direct lookup | Alias for `Header(name)`. |
+| `Headers(name)` | `[]string` | Direct lookup | All values of header `name` in arrival order (preserves repeated headers such as `Via` or `Route`). |
+| `HeaderAt(name, idx)` | `string` | Direct lookup | 0-based `idx`-th occurrence of header `name` (`""` if out of bounds). |
 | `HasHeader(name)` | `bool` | Direct lookup | `true` when `Header(name) != ""`. |
 | `From()` | `string` | Direct lookup | Raw `From` header value. |
 | `To()` | `string` | Direct lookup | Raw `To` header value. |
@@ -165,6 +187,22 @@ Every method below is defined on `*rules.Context` and evaluated lazily on demand
 | `IsRegistered(ext)` | `bool` | Live query | `true` if `ext` currently has a non-expired registration. |
 | `IsBusy(ext)` | `bool` | Live query | `true` if `ext` currently has an established active call. |
 | `IsDND(ext)` | `bool` | Live query | `true` if `ext` currently has Do Not Disturb active (config or `*78`). |
+
+### Response & Call-End Methods (`on_response` / `on_call_end`)
+
+| Method | Return | Hook | Description |
+| :--- | :--- | :--- | :--- |
+| `StatusCode()` | `int` | `on_response` | SIP response status code (e.g. `200`, `486`, `503`). |
+| `StatusDesc()` | `string` | `on_response` | SIP response reason phrase. |
+| `Leg()` | `string` | `on_response` | Originating transaction leg (`"caller"` or `"callee"`). |
+| `IsSuccess()` | `bool` | `on_response` | `true` when `StatusCode()` is `2xx`. |
+| `Answered()` | `bool` | `on_call_end` | `true` if the call was answered (`2xx`). |
+| `Canceled()` | `bool` | `on_call_end` | `true` if the caller sent `CANCEL` before answer. |
+| `Direction()` | `string` | `on_call_end` | `"internal"`, `"inbound"`, or `"outbound"`. |
+| `DurationSeconds()` | `float64` | `on_call_end` | Total call duration in seconds. |
+| `BillableSeconds()` | `float64` | `on_call_end` | Answered talk duration in seconds (`0` if unanswered). |
+| `Queue()` | `string` | `on_call_end` | Queue name if the call waited in an ACD queue. |
+| `Extension()` | `string` | `on_call_end` | Resolved callee extension / trunk / target on the finished call. |
 
 ### Clock Methods
 
@@ -289,14 +327,53 @@ rules:
       destination_expr: 'IsRegistered("201") ? "201" : "ringgroup sales"'
 ```
 
-### 6. Hot-Reloading Rules Live Without Restarting
+### 6. `on_response`, `on_call_end` Webhooks & Dialplan `rule` Targets
 
-Because Gobelisk compiles rules and swaps both `Server.cfg` and `Server.rules` atomically on reload, invalid changes are rejected safely while valid changes take effect immediately:
+```yaml
+dialplan: |
+  route 800 -> rule vip_check
+
+rules:
+  named:
+    vip_check:
+      when: 'FromUser() == "300"'
+      caller_id: "VIP-300"
+      set_headers:
+        X-Named: "yes"
+      destination: "100"
+
+  on_response:
+    - name: mask-upstream-503
+      when: 'StatusCode() == 503'
+      reply:
+        code: 480
+        reason: "Temporarily Unavailable"
+
+  on_call_end:
+    - name: post-cdr-webhook
+      when: 'Answered()'
+      log: '"completed " + CallID() + " -> " + Extension()'
+      webhook:
+        url: "https://crm.example.com/webhooks/call-ended"
+        method: "POST"
+        body_expr: 'CallID() + ":" + FromUser() + "->" + Extension()'
+        timeout_seconds: 3
+```
+
+### 7. Validate, Dry-Run & Hot-Reload Live
+
+Validate expressions offline or dry-run a synthetic SIP request before pushing to production:
 
 ```bash
-# Reload from disk (gobelisk.yaml / --config path)
-gobelisk manage config reload
+# Validate all rules in gobelisk.yaml
+gobelisk manage rules validate --file ./gobelisk.yaml
 
+# Simulate an INVITE hitting on_route (or --named <rule>)
+gobelisk manage rules test --file ./gobelisk.yaml \
+  --hook on_route --from 300 --to 500 --header X-VIP=true --registered 100
+
+# Reload live without restarting
+gobelisk manage config reload
 # Or push a new YAML config file over Connect/gRPC
 gobelisk manage config set ./gobelisk.yaml
 ```
@@ -330,8 +407,8 @@ If an expression fails validation, the management call returns the compile error
 
 - **Protected signaling headers:** Gobelisk acts as a B2BUA and explicitly controls `Via`, `Max-Forwards`, `Contact`, and `From` (`buildRequest` in `pkg/pbx/server.go`). Use `caller_id` / `caller_id_expr` to change the `From` user part; custom headers (`X-*`, `Alert-Info`, `P-Asserted-Identity`, `Diversion`) pass through via `set_headers` / `set_header_exprs`.
 - **Call-waiting `Alert-Info` precedence:** When call waiting triggers on a busy extension, Gobelisk sets `Alert-Info: <urn:alert:service:call-waiting>` on that leg.
-- **Repeated headers:** `sip.RawMessage.Headers` currently stores one value per header name (`map[string]string`). Rules inspect and override the single stored value.
-- **Relayed responses vs rule replies:** `set_headers` modifies forwarded outbound **requests**. To attach custom headers to a **SIP response**, use `reply.headers` on a `reply` rule.
+- **Repeated headers:** `sip.RawMessage.Headers` stores the single/last value per header name, while `HeaderLines` preserves all repeated headers in arrival order; use `Headers("Via")` or `HeaderAt("Via", 0)` in rules to inspect multi-valued headers.
+- **Relayed responses vs rule replies:** `set_headers` in `on_request` / `on_route` modifies forwarded outbound **requests**. Use `on_response` to add/remove headers on relayed SIP responses, or `reply.headers` on an immediate `reply` rule.
 
 ### 4. Runtime Expression Errors
 

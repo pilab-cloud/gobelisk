@@ -1,10 +1,13 @@
 package pbx
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 	"github.com/devopshaven/gobelisk/pkg/config"
 	"github.com/devopshaven/gobelisk/pkg/dialplan"
 	"github.com/devopshaven/gobelisk/pkg/ivr"
@@ -68,14 +71,18 @@ func TestSourceACLPerExtensionOverride(t *testing.T) {
 func TestSourceACLRejectsInvite(t *testing.T) {
 	cfg := config.Default()
 	cfg.Security.AllowedNetworks = []string{"127.0.0.0/8"}
-	server := startServer(t, cfg, aclDialplan(t))
+	srv, server := startServerWith(t, cfg, aclDialplan(t))
 
 	ua := newTestUA(t)
 	ua.register("101", server)
 	caller := newTestUA(t)
 
-	// Tighten the ACL after registration: the INVITE must now be refused.
-	cfg.Security.AllowedNetworks = []string{"10.0.0.0/8"}
+	// Tighten the ACL after registration via SetConfig: the INVITE must now be refused.
+	if _, err := srv.SetConfig(context.Background(), connect.NewRequest(&gobeliskv1.SetConfigRequest{
+		Yaml: "security:\n  allowed_networks:\n    - 10.0.0.0/8\n",
+	})); err != nil {
+		t.Fatalf("SetConfig: %v", err)
+	}
 	caller.send(invite("acl-call", "100", "101", caller.addr, server), server)
 	caller.expect("SIP/2.0 403", 2*time.Second)
 	ua.expectNone(200 * time.Millisecond)

@@ -18,15 +18,33 @@ type StateReader interface {
 	TrunkByAddr(addr *net.UDPAddr) string
 }
 
-// ContextInput holds the raw per-message references used to construct a lazy
-// Context without eager copying or map serialization.
+// ContextInput holds the raw per-message or call-event references used to
+// construct a lazy Context without eager copying or map serialization.
 type ContextInput struct {
 	Msg     *sip.RawMessage
+	Raw     []byte
 	Addr    *net.UDPAddr
 	Dialed  string
 	Inbound bool
 	State   StateReader
 	Clock   func() time.Time
+
+	// Response metadata (populated for on_response).
+	Leg        string
+	StatusCode int
+	StatusDesc string
+
+	// Call summary metadata (populated for on_call_end).
+	CallID           string
+	From             string
+	Extension        string
+	Trunk            string
+	Queue            string
+	Direction        string
+	Answered         bool
+	Canceled         bool
+	Duration         time.Duration
+	BillableDuration time.Duration
 }
 
 // Context is the thin, per-call evaluation environment passed to compiled
@@ -37,6 +55,7 @@ type ContextInput struct {
 // methods remain in the method set.
 type Context struct {
 	msg     *sip.RawMessage
+	raw     []byte
 	addr    *net.UDPAddr
 	state   StateReader
 	clock   func() time.Time
@@ -44,6 +63,20 @@ type Context struct {
 
 	dialed   string
 	callerID string
+
+	leg        string
+	statusCode int
+	statusDesc string
+
+	callIDOverride string
+	fromOverride   string
+	extension      string
+	queue          string
+	direction      string
+	answered       bool
+	canceled       bool
+	duration       time.Duration
+	billable       time.Duration
 
 	// Lazily populated caches to avoid duplicate URI/IP parsing across rules.
 	fromCached   bool
@@ -64,16 +97,38 @@ type Context struct {
 	removed    map[string]struct{}
 }
 
-// NewContext creates a lazy evaluation context for one SIP message.
+// NewContext creates a lazy evaluation context for one SIP message or event.
 func NewContext(in ContextInput) *Context {
-	return &Context{
-		msg:     in.Msg,
-		addr:    in.Addr,
-		dialed:  in.Dialed,
-		inbound: in.Inbound,
-		state:   in.State,
-		clock:   in.Clock,
+	raw := in.Raw
+	if len(raw) == 0 && in.Msg != nil {
+		raw = in.Msg.Raw
 	}
+	c := &Context{
+		msg:            in.Msg,
+		raw:            raw,
+		addr:           in.Addr,
+		dialed:         in.Dialed,
+		inbound:        in.Inbound,
+		state:          in.State,
+		clock:          in.Clock,
+		leg:            in.Leg,
+		statusCode:     in.StatusCode,
+		statusDesc:     in.StatusDesc,
+		callIDOverride: in.CallID,
+		fromOverride:   in.From,
+		extension:      in.Extension,
+		queue:          in.Queue,
+		direction:      in.Direction,
+		answered:       in.Answered,
+		canceled:       in.Canceled,
+		duration:       in.Duration,
+		billable:       in.BillableDuration,
+	}
+	if in.Trunk != "" {
+		c.trunkName = in.Trunk
+		c.trunkCached = true
+	}
+	return c
 }
 
 // Method returns the SIP request method (for example "INVITE" or "REGISTER").
@@ -109,16 +164,18 @@ func (c *Context) Header(name string) string {
 	if _, gone := c.removed[strings.ToLower(name)]; gone {
 		return ""
 	}
-	if c.msg == nil {
-		return ""
-	}
-	if v, ok := c.msg.Headers[name]; ok {
-		return v
-	}
-	for k, v := range c.msg.Headers {
-		if strings.EqualFold(k, name) {
+	if c.msg != nil {
+		if v, ok := c.msg.Headers[name]; ok {
 			return v
 		}
+		for k, v := range c.msg.Headers {
+			if strings.EqualFold(k, name) {
+				return v
+			}
+		}
+	}
+	if len(c.raw) > 0 {
+		return sip.ScanHeader(c.raw, name)
 	}
 	return ""
 }
@@ -126,17 +183,65 @@ func (c *Context) Header(name string) string {
 // GetHeader is an alias for Header.
 func (c *Context) GetHeader(name string) string { return c.Header(name) }
 
+// Headers returns all values of header name (case-insensitive) in arrival
+// order, preserving multi-valued headers such as Via or Route.
+func (c *Context) Headers(name string) []string {
+	if name == "" {
+		return nil
+	}
+	if v, ok := c.setHeaders[name]; ok {
+		return []string{v}
+	}
+	for k, v := range c.setHeaders {
+		if strings.EqualFold(k, name) {
+			return []string{v}
+		}
+	}
+	if _, gone := c.removed[strings.ToLower(name)]; gone {
+		return nil
+	}
+	if c.msg != nil {
+		if vals := c.msg.HeaderValues(name); len(vals) > 0 {
+			return vals
+		}
+	}
+	if len(c.raw) > 0 {
+		return sip.ScanHeaders(c.raw, name)
+	}
+	return nil
+}
+
+// HeaderAt returns the 0-based idx-th occurrence of header name, or "" when
+// out of bounds.
+func (c *Context) HeaderAt(name string, idx int) string {
+	vals := c.Headers(name)
+	if idx < 0 || idx >= len(vals) {
+		return ""
+	}
+	return vals[idx]
+}
+
 // HasHeader reports whether header name is present and non-empty.
 func (c *Context) HasHeader(name string) bool { return c.Header(name) != "" }
 
 // From returns the raw From header value.
-func (c *Context) From() string { return c.Header("From") }
+func (c *Context) From() string {
+	if c.fromOverride != "" {
+		return c.fromOverride
+	}
+	return c.Header("From")
+}
 
 // To returns the raw To header value.
 func (c *Context) To() string { return c.Header("To") }
 
 // CallID returns the Call-ID header value.
-func (c *Context) CallID() string { return c.Header("Call-ID") }
+func (c *Context) CallID() string {
+	if c.callIDOverride != "" {
+		return c.callIDOverride
+	}
+	return c.Header("Call-ID")
+}
 
 // Body returns the raw SIP message body (for example SDP).
 func (c *Context) Body() string {
@@ -149,7 +254,7 @@ func (c *Context) Body() string {
 // FromUser lazily extracts and caches the user part of the From URI.
 func (c *Context) FromUser() string {
 	if !c.fromCached {
-		c.fromUser = uriUser(c.Header("From"))
+		c.fromUser = uriUser(c.From())
 		c.fromCached = true
 	}
 	return c.fromUser
@@ -196,6 +301,60 @@ func (c *Context) CallerID() string {
 // Inbound reports whether the call arrived on a provisioned trunk and matched
 // an inbound route.
 func (c *Context) Inbound() bool { return c.inbound }
+
+// StatusCode returns the SIP response status code in on_response (0 otherwise).
+func (c *Context) StatusCode() int {
+	if c.statusCode != 0 {
+		return c.statusCode
+	}
+	if c.msg != nil {
+		return c.msg.StatusCode
+	}
+	return 0
+}
+
+// StatusDesc returns the SIP response reason phrase in on_response.
+func (c *Context) StatusDesc() string {
+	if c.statusDesc != "" {
+		return c.statusDesc
+	}
+	if c.msg != nil {
+		return c.msg.StatusDesc
+	}
+	return ""
+}
+
+// Leg returns the originating leg name ("caller" or "callee") in on_response.
+func (c *Context) Leg() string { return c.leg }
+
+// IsSuccess reports whether the SIP response code is 2xx.
+func (c *Context) IsSuccess() bool {
+	code := c.StatusCode()
+	return code >= 200 && code < 300
+}
+
+// Answered reports whether the call was answered (on_call_end).
+func (c *Context) Answered() bool { return c.answered }
+
+// Canceled reports whether the call was canceled before answer (on_call_end).
+func (c *Context) Canceled() bool { return c.canceled }
+
+// Direction returns the call direction ("internal", "inbound", or "outbound")
+// in on_call_end.
+func (c *Context) Direction() string { return c.direction }
+
+// DurationSeconds returns total call duration in seconds (on_call_end).
+func (c *Context) DurationSeconds() float64 { return c.duration.Seconds() }
+
+// BillableSeconds returns answered talk duration in seconds (on_call_end).
+func (c *Context) BillableSeconds() float64 { return c.billable.Seconds() }
+
+// Queue returns the queue name if the call entered a call queue.
+func (c *Context) Queue() string { return c.queue }
+
+// Extension returns the resolved callee extension/target for a finished call
+// (on_call_end).
+func (c *Context) Extension() string { return c.extension }
 
 // SourceIP lazily formats and caches the peer IP address.
 func (c *Context) SourceIP() string {

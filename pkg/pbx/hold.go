@@ -103,7 +103,15 @@ func (s *Server) serverContact() string {
 // rewriting the Contact to this server for final INVITE responses so the
 // dialogs stay anchored here (GOBELISK-10).
 func (s *Server) relayedResponse(resp, orig *sip.RawMessage) string {
-	return buildResponseFromRaw(resp, orig, s.serverContact())
+	return s.relayedResponseBody(resp, orig, resp.Body, "caller")
+}
+
+func (s *Server) relayedResponseBody(resp, orig *sip.RawMessage, body, leg string) string {
+	extra, override := s.evalResponseRule(resp, orig, leg)
+	if override != "" {
+		return override
+	}
+	return buildResponseFromRawExtra(resp, orig, s.serverContact(), body, extra)
 }
 
 // handleInDialogUpdate forwards an UPDATE carrying a media update (hold,

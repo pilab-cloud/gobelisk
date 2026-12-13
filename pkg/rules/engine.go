@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -19,7 +20,19 @@ const (
 	HookOnRequest  Hook = "on_request"
 	HookOnRegister Hook = "on_register"
 	HookOnRoute    Hook = "on_route"
+	HookOnResponse Hook = "on_response"
+	HookOnCallEnd  Hook = "on_call_end"
+	HookNamed      Hook = "named"
 )
+
+// WebhookCall represents an HTTP request queued by a matched rule.
+type WebhookCall struct {
+	URL     string
+	Method  string
+	Headers map[string]string
+	Body    string
+	Timeout time.Duration
+}
 
 // Decision is the net result of evaluating a rule chain for a single request.
 type Decision struct {
@@ -31,12 +44,22 @@ type Decision struct {
 	CallerID      string
 	SetHeaders    map[string]string
 	RemoveHeaders []string
+	LogMessages   []string
+	Webhooks      []WebhookCall
 	MatchedRules  []string
 }
 
 type headerExpr struct {
 	name string
 	prog *vm.Program
+}
+
+type compiledWebhook struct {
+	url      string
+	method   string
+	headers  map[string]string
+	bodyProg *vm.Program
+	timeout  time.Duration
 }
 
 type compiledRule struct {
@@ -50,6 +73,8 @@ type compiledRule struct {
 	setHeaders      map[string]string
 	setHeaderProgs  []headerExpr
 	removeHeaders   []string
+	logProg         *vm.Program
+	webhook         *compiledWebhook
 	stop            bool
 }
 
@@ -71,6 +96,9 @@ type Engine struct {
 	onRequest  []compiledRule
 	onRegister []compiledRule
 	onRoute    []compiledRule
+	onResponse []compiledRule
+	onCallEnd  []compiledRule
+	named      map[string]compiledRule
 	clock      func() time.Time
 }
 
@@ -89,10 +117,48 @@ func Compile(cfg config.RulesConfig, opts ...Option) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	onResp, err := compileHook(HookOnResponse, cfg.OnResponse)
+	if err != nil {
+		return nil, err
+	}
+	onEnd, err := compileHook(HookOnCallEnd, cfg.OnCallEnd)
+	if err != nil {
+		return nil, err
+	}
+
+	var named map[string]compiledRule
+	if len(cfg.Named) > 0 {
+		named = make(map[string]compiledRule, len(cfg.Named))
+		names := make([]string, 0, len(cfg.Named))
+		for name := range cfg.Named {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			r := cfg.Named[name]
+			if !r.IsEnabled() {
+				continue
+			}
+			if r.Name == "" {
+				r.Name = name
+			}
+			compiled, err := compileHook(HookNamed, []config.RuleConfig{r})
+			if err != nil {
+				return nil, fmt.Errorf("rules.named[%s]: %w", name, err)
+			}
+			if len(compiled) > 0 {
+				named[name] = compiled[0]
+			}
+		}
+	}
+
 	e := &Engine{
 		onRequest:  onReq,
 		onRegister: onReg,
 		onRoute:    onRoute,
+		onResponse: onResp,
+		onCallEnd:  onEnd,
+		named:      named,
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -108,6 +174,7 @@ func compileHook(hook Hook, raw []config.RuleConfig) ([]compiledRule, error) {
 	}
 	out := make([]compiledRule, 0, len(raw))
 	env := &Context{}
+	allowsRouting := hook == HookOnRoute || hook == HookNamed
 
 	for idx, r := range raw {
 		if !r.IsEnabled() {
@@ -124,8 +191,11 @@ func compileHook(hook Hook, raw []config.RuleConfig) ([]compiledRule, error) {
 		if r.CallerID != "" && r.CallerIDExpr != "" {
 			return nil, fmt.Errorf("rules.%s[%s]: caller_id and caller_id_expr are mutually exclusive", hook, label)
 		}
-		if hook != HookOnRoute && (r.Destination != "" || r.DestinationExpr != "" || r.CallerID != "" || r.CallerIDExpr != "") {
-			return nil, fmt.Errorf("rules.%s[%s]: destination and caller_id actions are only supported in on_route", hook, label)
+		if !allowsRouting && (r.Destination != "" || r.DestinationExpr != "" || r.CallerID != "" || r.CallerIDExpr != "") {
+			return nil, fmt.Errorf("rules.%s[%s]: destination and caller_id actions are only supported in on_route and named rules", hook, label)
+		}
+		if hook == HookOnCallEnd && r.Reply != nil {
+			return nil, fmt.Errorf("rules.%s[%s]: reply action is not supported in on_call_end", hook, label)
 		}
 
 		for k := range r.SetHeaderExprs {
@@ -191,6 +261,47 @@ func compileHook(hook Hook, raw []config.RuleConfig) ([]compiledRule, error) {
 			}
 			cr.callerIDProg = prog
 		}
+		if strings.TrimSpace(r.Log) != "" {
+			prog, err := expr.Compile(r.Log, expr.Env(env), expr.AsKind(reflect.String))
+			if err != nil {
+				return nil, fmt.Errorf("rules.%s[%s].log: %w", hook, label, err)
+			}
+			cr.logProg = prog
+		}
+		if r.Webhook != nil {
+			u, err := url.ParseRequestURI(strings.TrimSpace(r.Webhook.URL))
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return nil, fmt.Errorf("rules.%s[%s].webhook.url: invalid http/https URL %q", hook, label, r.Webhook.URL)
+			}
+			method := strings.ToUpper(strings.TrimSpace(r.Webhook.Method))
+			if method == "" {
+				method = "POST"
+			}
+			timeout := 5 * time.Second
+			if r.Webhook.TimeoutSeconds > 0 {
+				timeout = time.Duration(r.Webhook.TimeoutSeconds) * time.Second
+			}
+			cw := &compiledWebhook{
+				url:     u.String(),
+				method:  method,
+				timeout: timeout,
+			}
+			if len(r.Webhook.Headers) > 0 {
+				cw.headers = make(map[string]string, len(r.Webhook.Headers))
+				for k, v := range r.Webhook.Headers {
+					cw.headers[k] = v
+				}
+			}
+			if strings.TrimSpace(r.Webhook.BodyExpr) != "" {
+				prog, err := expr.Compile(r.Webhook.BodyExpr, expr.Env(env), expr.AsKind(reflect.String))
+				if err != nil {
+					return nil, fmt.Errorf("rules.%s[%s].webhook.body_expr: %w", hook, label, err)
+				}
+				cw.bodyProg = prog
+			}
+			cr.webhook = cw
+		}
+
 		if len(r.SetHeaderExprs) > 0 {
 			keys := make([]string, 0, len(r.SetHeaderExprs))
 			for k := range r.SetHeaderExprs {
@@ -222,6 +333,21 @@ func (e *Engine) HasOnRegister() bool { return e != nil && len(e.onRegister) > 0
 // HasOnRoute reports whether at least one on_route rule is active.
 func (e *Engine) HasOnRoute() bool { return e != nil && len(e.onRoute) > 0 }
 
+// HasOnResponse reports whether at least one on_response rule is active.
+func (e *Engine) HasOnResponse() bool { return e != nil && len(e.onResponse) > 0 }
+
+// HasOnCallEnd reports whether at least one on_call_end rule is active.
+func (e *Engine) HasOnCallEnd() bool { return e != nil && len(e.onCallEnd) > 0 }
+
+// HasNamed reports whether a named rule exists and is active.
+func (e *Engine) HasNamed(name string) bool {
+	if e == nil {
+		return false
+	}
+	_, ok := e.named[name]
+	return ok
+}
+
 // EvalOnRequest evaluates the on_request rule chain against ctx.
 func (e *Engine) EvalOnRequest(ctx *Context) (Decision, error) {
 	if e == nil || len(e.onRequest) == 0 {
@@ -244,6 +370,35 @@ func (e *Engine) EvalOnRoute(ctx *Context) (Decision, error) {
 		return Decision{}, nil
 	}
 	return e.evalChain(e.onRoute, ctx)
+}
+
+// EvalOnResponse evaluates the on_response rule chain against ctx.
+func (e *Engine) EvalOnResponse(ctx *Context) (Decision, error) {
+	if e == nil || len(e.onResponse) == 0 {
+		return Decision{}, nil
+	}
+	return e.evalChain(e.onResponse, ctx)
+}
+
+// EvalOnCallEnd evaluates the on_call_end rule chain against ctx.
+func (e *Engine) EvalOnCallEnd(ctx *Context) (Decision, error) {
+	if e == nil || len(e.onCallEnd) == 0 {
+		return Decision{}, nil
+	}
+	return e.evalChain(e.onCallEnd, ctx)
+}
+
+// EvalNamed evaluates a single named rule from rules.named against ctx.
+func (e *Engine) EvalNamed(name string, ctx *Context) (Decision, bool, error) {
+	if e == nil {
+		return Decision{}, false, nil
+	}
+	cr, ok := e.named[name]
+	if !ok {
+		return Decision{}, false, nil
+	}
+	dec, err := e.evalChain([]compiledRule{cr}, ctx)
+	return dec, true, err
 }
 
 func (e *Engine) evalChain(chain []compiledRule, ctx *Context) (Decision, error) {
@@ -269,6 +424,41 @@ func (e *Engine) evalChain(chain []compiledRule, ctx *Context) (Decision, error)
 		}
 
 		dec.MatchedRules = append(dec.MatchedRules, r.name)
+
+		if r.logProg != nil {
+			msg, err := evalString(r.logProg, ctx)
+			if err != nil {
+				return dec, fmt.Errorf("rule %s log: %w", r.name, err)
+			}
+			if msg != "" {
+				dec.LogMessages = append(dec.LogMessages, msg)
+			}
+		}
+
+		if r.webhook != nil {
+			body := ""
+			if r.webhook.bodyProg != nil {
+				var err error
+				body, err = evalString(r.webhook.bodyProg, ctx)
+				if err != nil {
+					return dec, fmt.Errorf("rule %s webhook.body_expr: %w", r.name, err)
+				}
+			}
+			var hdrs map[string]string
+			if len(r.webhook.headers) > 0 {
+				hdrs = make(map[string]string, len(r.webhook.headers))
+				for k, v := range r.webhook.headers {
+					hdrs[k] = v
+				}
+			}
+			dec.Webhooks = append(dec.Webhooks, WebhookCall{
+				URL:     r.webhook.url,
+				Method:  r.webhook.method,
+				Headers: hdrs,
+				Body:    body,
+				Timeout: r.webhook.timeout,
+			})
+		}
 
 		if r.reply != nil {
 			dec.Replied = true

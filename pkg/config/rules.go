@@ -11,6 +11,14 @@ type RulesConfig struct {
 	// OnRoute runs for initial INVITE requests after inbound DID matching and
 	// before dialplan/callee resolution.
 	OnRoute []RuleConfig `yaml:"on_route"`
+	// OnResponse runs before relaying far-leg SIP responses (>= 180) back to
+	// the originating leg.
+	OnResponse []RuleConfig `yaml:"on_response"`
+	// OnCallEnd runs once when a call finishes alongside CDR export.
+	OnCallEnd []RuleConfig `yaml:"on_call_end"`
+	// Named holds reusable routing rules invoked from the dialplan via
+	// `route <pattern> -> rule <name>`.
+	Named map[string]RuleConfig `yaml:"named"`
 }
 
 // RuleConfig defines a single condition-action SIP rule.
@@ -36,14 +44,20 @@ type RuleConfig struct {
 	// CallerIDExpr is an expr-lang string expression evaluated to produce the
 	// caller ID user when the rule matches.
 	CallerIDExpr string `yaml:"caller_id_expr"`
-	// SetHeaders adds or overrides SIP headers on forwarded requests and for
-	// subsequent rules in the chain.
+	// SetHeaders adds or overrides SIP headers on forwarded requests/responses
+	// and for subsequent rules in the chain.
 	SetHeaders map[string]string `yaml:"set_headers"`
 	// SetHeaderExprs evaluates expr-lang string expressions for dynamic header
 	// values. Keys are applied after SetHeaders.
 	SetHeaderExprs map[string]string `yaml:"set_header_exprs"`
 	// RemoveHeaders deletes SIP headers by name (case-insensitive).
 	RemoveHeaders []string `yaml:"remove_headers"`
+	// Log is an optional expr-lang string expression emitted at INFO level when
+	// the rule matches.
+	Log string `yaml:"log"`
+	// Webhook dispatches an asynchronous HTTP notification when the rule
+	// matches (primarily for on_call_end / audit triggers).
+	Webhook *RuleWebhook `yaml:"webhook"`
 	// Stop halts evaluation of later rules in the same hook when this rule
 	// matches. Nil defaults to true when Reply, Destination, or
 	// DestinationExpr is set, and false otherwise.
@@ -72,4 +86,13 @@ type RuleReply struct {
 	Code    int               `yaml:"code"`
 	Reason  string            `yaml:"reason"`
 	Headers map[string]string `yaml:"headers"`
+}
+
+// RuleWebhook describes an asynchronous HTTP callout triggered by a rule.
+type RuleWebhook struct {
+	URL            string            `yaml:"url"`
+	Method         string            `yaml:"method"`
+	Headers        map[string]string `yaml:"headers"`
+	BodyExpr       string            `yaml:"body_expr"`
+	TimeoutSeconds int               `yaml:"timeout_seconds"`
 }

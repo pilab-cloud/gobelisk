@@ -88,3 +88,39 @@ Content-Length: 0`
 	assert.Equal(t, "sip:127.0.0.1:15060", msg.URI)
 
 }
+
+func TestMultiValueHeadersAndRawScanner(t *testing.T) {
+	raw := strings.Join([]string{
+		"INVITE sip:200@pbx.local SIP/2.0",
+		"Via: SIP/2.0/UDP edge.example.com;branch=z9hG4bK-1",
+		"Via: SIP/2.0/UDP phone.example.com;branch=z9hG4bK-2",
+		"\t;rport",
+		"Route: <sip:proxy1.local;lr>",
+		"Route: <sip:proxy2.local;lr>",
+		"From: <sip:100@pbx.local>;tag=abc",
+		"Content-Length: 0",
+		"",
+		"",
+	}, "\r\n")
+
+	var msg sip.RawMessage
+	err := sip.UnmarshalBytes(&msg, []byte(raw))
+	assert.NoError(t, err)
+
+	vias := msg.HeaderValues("via")
+	assert.Equal(t, []string{
+		"SIP/2.0/UDP edge.example.com;branch=z9hG4bK-1",
+		"SIP/2.0/UDP phone.example.com;branch=z9hG4bK-2;rport",
+	}, vias)
+
+	routes := msg.HeaderValues("Route")
+	assert.Equal(t, []string{
+		"<sip:proxy1.local;lr>",
+		"<sip:proxy2.local;lr>",
+	}, routes)
+
+	scannedVias := sip.ScanHeaders([]byte(raw), "via")
+	assert.Equal(t, vias, scannedVias)
+	assert.Equal(t, "<sip:100@pbx.local>;tag=abc", sip.ScanHeader([]byte(raw), "From"))
+	assert.Equal(t, "", sip.ScanHeader([]byte(raw), "Diversion"))
+}

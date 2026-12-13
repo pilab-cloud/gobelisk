@@ -169,7 +169,7 @@ func (s *Server) relayPending(tx *pendingTx, resp *sip.RawMessage) {
 			body = s.rewriteMediaForLeg(tx.call, tx.leg, body)
 		}
 		tx.lastRespBody = body
-		tx.respond(buildResponseFromRawBody(resp, tx.orig, s.serverContact(), body))
+		tx.respond(s.relayedResponseBody(resp, tx.orig, body, tx.leg))
 	}
 	tx.lastResp = resp
 	tx.touched = time.Now()

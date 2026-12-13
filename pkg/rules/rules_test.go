@@ -110,6 +110,21 @@ func TestCompileValidationErrors(t *testing.T) {
 				OnRequest: []config.RuleConfig{{Name: "badcode", Reply: &config.RuleReply{Code: 99}}},
 			},
 		},
+		{
+			name: "reply disallowed in on_call_end",
+			cfg: config.RulesConfig{
+				OnCallEnd: []config.RuleConfig{{Name: "badreply", Reply: &config.RuleReply{Code: 200}}},
+			},
+		},
+		{
+			name: "invalid webhook url",
+			cfg: config.RulesConfig{
+				OnCallEnd: []config.RuleConfig{{
+					Name:    "badurl",
+					Webhook: &config.RuleWebhook{URL: "ftp://invalid.local/hook"},
+				}},
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -352,5 +367,124 @@ func TestEvalConcurrentGoroutineSafety(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Fatal(err)
+	}
+}
+
+func TestMultiValueHeadersAndRawScanning(t *testing.T) {
+	raw := []byte("INVITE sip:200@pbx.local SIP/2.0\r\n" +
+		"Via: SIP/2.0/UDP edge1.local;branch=b1\r\n" +
+		"Via: SIP/2.0/UDP phone.local;branch=b2\r\n" +
+		"From: <sip:100@pbx.local>;tag=1\r\n" +
+		"Content-Length: 0\r\n\r\n")
+
+	eng, err := Compile(config.RulesConfig{
+		OnRequest: []config.RuleConfig{{
+			Name:           "check-vias",
+			When:           `len(Headers("Via")) == 2 && HeaderAt("Via", 1) contains "phone.local"`,
+			SetHeaderExprs: map[string]string{"X-Hop0": `HeaderAt("Via", 0)`},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	// Pass Raw only (Msg == nil) to verify zero-map lazy raw header scanning.
+	res, err := eng.EvalOnRequest(NewContext(ContextInput{Raw: raw}))
+	if err != nil {
+		t.Fatalf("EvalOnRequest: %v", err)
+	}
+	if res.SetHeaders["X-Hop0"] != "SIP/2.0/UDP edge1.local;branch=b1" {
+		t.Fatalf("unexpected SetHeaders: %+v", res.SetHeaders)
+	}
+}
+
+func TestEvalOnResponseOnCallEndAndNamed(t *testing.T) {
+	eng, err := Compile(config.RulesConfig{
+		OnResponse: []config.RuleConfig{
+			{
+				Name:       "tag-200",
+				When:       `IsSuccess() && Leg() == "caller" && StatusCode() == 200`,
+				SetHeaders: map[string]string{"X-Proxy": "gobelisk"},
+			},
+			{
+				Name: "rewrite-503",
+				When: `StatusCode() == 503 && StatusDesc() != ""`,
+				Reply: &config.RuleReply{
+					Code:   480,
+					Reason: "Temporarily Unavailable",
+				},
+			},
+		},
+		OnCallEnd: []config.RuleConfig{{
+			Name: "webhook-answered",
+			When: `Answered() && !Canceled() && Direction() == "inbound" && DurationSeconds() >= 1 && BillableSeconds() >= 0.5 && Queue() == "support"`,
+			Log:  `"ended call " + CallID()`,
+			Webhook: &config.RuleWebhook{
+				URL:      "https://example.invalid/cdr",
+				Method:   "post",
+				Headers:  map[string]string{"X-Key": "secret"},
+				BodyExpr: `CallID() + ":" + FromUser() + "->" + Dialed()`,
+			},
+		}},
+		Named: map[string]config.RuleConfig{
+			"vip": {
+				When:         `FromUser() == "300"`,
+				Destination:  "100",
+				CallerIDExpr: `"VIP-" + FromUser()`,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+
+	respRes, err := eng.EvalOnResponse(NewContext(ContextInput{
+		Msg: &sip.RawMessage{
+			StatusCode: 200,
+			StatusDesc: "OK",
+			Headers:    map[string]string{},
+		},
+		Leg:        "caller",
+		StatusCode: 200,
+		StatusDesc: "OK",
+	}))
+	if err != nil || respRes.SetHeaders["X-Proxy"] != "gobelisk" {
+		t.Fatalf("on_response 200: res=%+v err=%v", respRes, err)
+	}
+
+	overrideRes, err := eng.EvalOnResponse(NewContext(ContextInput{
+		StatusCode: 503,
+		StatusDesc: "Service Unavailable",
+	}))
+	if err != nil || !overrideRes.Replied || overrideRes.ReplyCode != 480 {
+		t.Fatalf("on_response 503: res=%+v err=%v", overrideRes, err)
+	}
+
+	endRes, err := eng.EvalOnCallEnd(NewContext(ContextInput{
+		CallID:           "c-1",
+		From:             "<sip:100@pbx.local>;tag=1",
+		Dialed:           "200",
+		Inbound:          true,
+		Direction:        "inbound",
+		Queue:            "support",
+		Answered:         true,
+		Duration:         2 * time.Second,
+		BillableDuration: time.Second,
+	}))
+	if err != nil {
+		t.Fatalf("EvalOnCallEnd: %v", err)
+	}
+	if len(endRes.LogMessages) != 1 || endRes.LogMessages[0] != "ended call c-1" {
+		t.Fatalf("LogMessages = %v", endRes.LogMessages)
+	}
+	if len(endRes.Webhooks) != 1 || endRes.Webhooks[0].Method != "POST" || endRes.Webhooks[0].Body != "c-1:100->200" {
+		t.Fatalf("Webhooks = %+v", endRes.Webhooks)
+	}
+
+	namedRes, found, err := eng.EvalNamed("vip", NewContext(ContextInput{
+		Msg: sampleInvite("300", "800", "UA", nil),
+	}))
+	if err != nil || !found || namedRes.Destination != "100" || namedRes.CallerID != "VIP-300" {
+		t.Fatalf("EvalNamed: found=%v res=%+v err=%v", found, namedRes, err)
 	}
 }

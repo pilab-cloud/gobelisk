@@ -3,6 +3,9 @@ package pbx
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +13,8 @@ import (
 	"connectrpc.com/connect"
 	"github.com/devopshaven/gobelisk/gen/go/gobelisk/v1"
 	"github.com/devopshaven/gobelisk/pkg/config"
+	"github.com/devopshaven/gobelisk/pkg/dialplan"
+	"github.com/devopshaven/gobelisk/pkg/ivr"
 )
 
 func inviteWithHeaders(callID, fromExt, toExt string, caller, server fmt.Stringer, headers map[string]string) string {
@@ -199,4 +204,97 @@ func TestRulesHotReloadViaSetConfig(t *testing.T) {
 	}), serverAddr)
 	caller.expect("SIP/2.0 403 Forbidden", 2*time.Second)
 	callee.expectNone(200 * time.Millisecond)
+}
+
+func TestRulesOnResponseAndOnCallEndWebhookAndNamedDialplan(t *testing.T) {
+	hookCh := make(chan string, 1)
+	hookSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		hookCh <- string(b)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer hookSrv.Close()
+
+	cfg := config.Default()
+	cfg.Rules.Named = map[string]config.RuleConfig{
+		"vip_check": {
+			When:         `FromUser() == "300"`,
+			CallerID:     "VIP-300",
+			SetHeaders:   map[string]string{"X-Named": "yes"},
+			Destination:  "100",
+		},
+	}
+	cfg.Rules.OnResponse = []config.RuleConfig{
+		{
+			Name:       "tag-200",
+			When:       `IsSuccess() && StatusCode() == 200`,
+			SetHeaders: map[string]string{"X-Relayed-By": "gobelisk"},
+		},
+		{
+			Name: "mask-503",
+			When: `StatusCode() == 503`,
+			Reply: &config.RuleReply{
+				Code:   480,
+				Reason: "Temporarily Unavailable",
+			},
+		},
+	}
+	cfg.Rules.OnCallEnd = []config.RuleConfig{{
+		Name: "cdr-webhook",
+		When: `Answered()`,
+		Webhook: &config.RuleWebhook{
+			URL:      hookSrv.URL,
+			BodyExpr: `CallID() + ":" + FromUser() + ":" + Dialed() + "->" + Extension()`,
+		},
+	}}
+
+	dp := dialplan.New()
+	if err := dialplan.ApplyConfig(dp, ivr.NewManager(), "route 800 -> rule vip_check\n"); err != nil {
+		t.Fatalf("ApplyConfig: %v", err)
+	}
+
+	server := startServer(t, cfg, dp)
+	callee := newTestUA(t)
+	callee.register("100", server)
+	calleeBusy := newTestUA(t)
+	calleeBusy.register("102", server)
+
+	// 1. Named dialplan rule routes 800 -> 100, rewrites From, sets X-Named,
+	//    on_response tags 200 OK with X-Relayed-By, and BYE fires webhook.
+	caller := newTestUA(t)
+	caller.send(invite("named-1", "300", "800", caller.addr, server), server)
+	caller.expect("100 Trying", 2*time.Second)
+
+	inv := callee.expect("INVITE sip:100@", 2*time.Second)
+	if headerValue(inv, "X-Named") != "yes" {
+		t.Errorf("X-Named = %q, want yes", headerValue(inv, "X-Named"))
+	}
+	if !strings.Contains(headerValue(inv, "From"), "sip:VIP-300@") {
+		t.Errorf("From = %q, want VIP-300", headerValue(inv, "From"))
+	}
+
+	callee.send(respond(inv, 200, "OK", "100", callee), server)
+	okResp := caller.expect("SIP/2.0 200", 2*time.Second)
+	if headerValue(okResp, "X-Relayed-By") != "gobelisk" {
+		t.Errorf("200 X-Relayed-By = %q, want gobelisk", headerValue(okResp, "X-Relayed-By"))
+	}
+
+	caller.send(ackOrBye("BYE", "named-1", "300", "100", caller.addr, server, 2), server)
+	caller.expect("SIP/2.0 200", 2*time.Second)
+
+	select {
+	case body := <-hookCh:
+		if body != "named-1:300:800->100" {
+			t.Errorf("webhook body = %q, want named-1:300:800->100", body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("on_call_end webhook did not arrive")
+	}
+
+	// 2. on_response rewrites callee 503 into 480.
+	caller2 := newTestUA(t)
+	caller2.send(invite("mask-1", "301", "102", caller2.addr, server), server)
+	inv2 := calleeBusy.expect("INVITE sip:102@", 2*time.Second)
+	calleeBusy.send(respond(inv2, 503, "Service Unavailable", "102", calleeBusy), server)
+	caller2.expect("SIP/2.0 480 Temporarily Unavailable", 2*time.Second)
 }

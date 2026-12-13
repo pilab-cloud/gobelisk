@@ -67,6 +67,8 @@ type Server struct {
 	meetingClient *meeting.Client
 	speech        speech.Engine
 	rules         atomic.Pointer[rules.Engine]
+	webhookSem    chan struct{}
+	webhookWG     sync.WaitGroup
 
 	// ringState tracks round-robin / least-recent scheduling for ring groups.
 	ringState *ringgroup.State
@@ -415,6 +417,7 @@ func NewServer(opts ...ServerOpts) *Server {
 		queueStats:      newQueueStatsRegistry(),
 		msgCh:           make(chan sipMsg, 256),
 		doneCh:          make(chan struct{}, 1),
+		webhookSem:      make(chan struct{}, 16),
 		log:             zerolog.Nop(),
 	}
 
@@ -494,6 +497,7 @@ func (s *Server) Close() error {
 		}
 	}
 	s.cdrMu.Unlock()
+	s.webhookWG.Wait()
 	if s.conn != nil {
 		return s.conn.Close()
 	}
@@ -1268,7 +1272,7 @@ routing:
 	for {
 		// Route through dialplan + DND + call forwarding; resolveCallee
 		// sends the rejection responses itself (GOBELISK-14 / GOBELISK-15).
-		res, ok := s.resolveCallee(m, dialed, &hops)
+		res, ok := s.resolveCallee(&m, dialed, &hops)
 		if !ok {
 			return
 		}
@@ -1279,6 +1283,9 @@ routing:
 		calleeFrom := inboundFrom
 		if res.trunk != nil && res.callerID != "" {
 			calleeFrom = setFromUser(fromHeader, res.callerID)
+		}
+		if res.ruleCallerID != "" {
+			calleeFrom = setFromUser(fromHeader, res.ruleCallerID)
 		}
 		if ruleFrom != "" {
 			calleeFrom = ruleFrom
@@ -2028,16 +2035,19 @@ func (s *Server) finishCall(c *Call) {
 		return
 	}
 	c.removed = true
+	overflowed := c.Overflowed
 	c.mu.Unlock()
 
 	c.closeMediaRelay()
-	s.exportCDR(c)
+	rec := callSummary(c)
+	s.exportCDRRecord(c.CallID, rec)
+	s.evalCallEndRule(c, rec)
 
 	// Queue bookkeeping: an unanswered queue call that did not overflow was
 	// abandoned by the caller; an answered one starts the agent's wrap-up
 	// (GOBELISK-45/46).
 	if c.Queue != "" {
-		if !c.Answered && !c.Overflowed {
+		if !c.Answered && !overflowed {
 			s.queueStats.abandoned(c.Queue, time.Since(c.StartTime))
 		}
 		if c.Answered {
@@ -2211,6 +2221,12 @@ func buildResponseFromRaw(resp *sip.RawMessage, req *sip.RawMessage, contactOver
 // buildResponseFromRawBody is buildResponseFromRaw with a replacement body,
 // used when the media relay rewrites SDP on the way back (GOBELISK-52).
 func buildResponseFromRawBody(resp *sip.RawMessage, req *sip.RawMessage, contactOverride, body string) string {
+	return buildResponseFromRawExtra(resp, req, contactOverride, body, nil)
+}
+
+// buildResponseFromRawExtra relays resp to req's sender while applying any
+// custom headers produced by on_response rules.
+func buildResponseFromRawExtra(resp *sip.RawMessage, req *sip.RawMessage, contactOverride, body string, extraHeaders map[string]string) string {
 	code := resp.StatusCode
 	reason := resp.StatusDesc
 
@@ -2249,13 +2265,24 @@ func buildResponseFromRawBody(resp *sip.RawMessage, req *sip.RawMessage, contact
 	}
 	fmt.Fprintf(&b, "CSeq: %s\r\n", cseq)
 
-	if contactOverride != "" && code >= 200 && code < 300 {
+	if v := getHeaderRawMap(extraHeaders, "Contact"); v != "" {
+		fmt.Fprintf(&b, "Contact: %s\r\n", v)
+	} else if contactOverride != "" && code >= 200 && code < 300 {
 		fmt.Fprintf(&b, "Contact: %s\r\n", contactOverride)
 	} else if v := getHeader(resp, "Contact"); v != "" {
 		fmt.Fprintf(&b, "Contact: %s\r\n", v)
 	}
-	if v := getHeader(resp, "Record-Route"); v != "" {
+	if v := getHeaderRawMap(extraHeaders, "Record-Route"); v != "" {
 		fmt.Fprintf(&b, "Record-Route: %s\r\n", v)
+	} else if v := getHeader(resp, "Record-Route"); v != "" {
+		fmt.Fprintf(&b, "Record-Route: %s\r\n", v)
+	}
+	for k, v := range extraHeaders {
+		switch strings.ToLower(k) {
+		case "via", "from", "to", "call-id", "cseq", "contact", "record-route", "content-length":
+			continue
+		}
+		fmt.Fprintf(&b, "%s: %s\r\n", k, v)
 	}
 
 	if body != "" {
