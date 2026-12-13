@@ -3,6 +3,7 @@ package dialplan
 import (
 	"bufio"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/devopshaven/gobelisk/pkg/ivr"
@@ -51,6 +52,40 @@ func ApplyConfig(dp *DialPlan, ivrMgr *ivr.Manager, text string) error {
 				currentMenu.Prompt = val
 				continue
 			}
+			// audio "..."
+			if strings.HasPrefix(line, "audio ") {
+				val := strings.TrimPrefix(line, "audio ")
+				currentMenu.AudioFile = strings.Trim(val, "\"")
+				continue
+			}
+			// record "..."
+			if strings.HasPrefix(line, "record ") {
+				val := strings.TrimPrefix(line, "record ")
+				currentMenu.RecordDir = strings.Trim(val, "\"")
+				continue
+			}
+			if line == "record" {
+				currentMenu.RecordDir = "recordings/ivr"
+				continue
+			}
+			// max_digits <N>
+			if strings.HasPrefix(line, "max_digits ") {
+				n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "max_digits ")))
+				if err != nil || n < 0 {
+					return fmt.Errorf("invalid max_digits: %s", line)
+				}
+				currentMenu.MaxDigits = n
+				continue
+			}
+			// timeout <N>
+			if strings.HasPrefix(line, "timeout ") && !strings.Contains(line, "->") {
+				n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "timeout ")))
+				if err != nil || n < 0 {
+					return fmt.Errorf("invalid timeout: %s", line)
+				}
+				currentMenu.TimeoutSeconds = n
+				continue
+			}
 			// pin <code> -> <action>
 			if strings.HasPrefix(line, "pin ") {
 				fields := strings.Fields(line)
@@ -67,7 +102,14 @@ func ApplyConfig(dp *DialPlan, ivrMgr *ivr.Manager, text string) error {
 				parts := strings.SplitN(line, "->", 2)
 				key := strings.TrimSpace(parts[0])
 				action := strings.TrimSpace(parts[1])
-				currentMenu.Options[key] = action
+				switch key {
+				case "invalid":
+					currentMenu.InvalidAction = action
+				case "timeout":
+					currentMenu.TimeoutAction = action
+				default:
+					currentMenu.Options[key] = action
+				}
 				continue
 			}
 			continue

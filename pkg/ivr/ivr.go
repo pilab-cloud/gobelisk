@@ -2,11 +2,17 @@ package ivr
 
 import "sync"
 
-// Menu is a simple IVR menu mapping DTMF digits to targets.
+// Menu is an IVR menu mapping DTMF digits and PINs to targets.
 type Menu struct {
-	Name    string
-	Prompt  string
-	Options map[string]string // digit -> dial string or action
+	Name           string
+	Prompt         string
+	AudioFile      string
+	MaxDigits      int
+	TimeoutSeconds int
+	InvalidAction  string
+	TimeoutAction  string
+	RecordDir      string
+	Options        map[string]string // digit -> dial string or action
 }
 
 // PINCollection describes a PIN entry step.

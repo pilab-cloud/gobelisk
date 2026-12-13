@@ -22,9 +22,16 @@ const (
 	// Otherwise destination outside the window (GOBELISK-19).
 	TargetTimeCondition TargetType = "timecondition"
 	// TargetRule invokes a named expr-lang rule defined under rules.named.
-	TargetRule    TargetType = "rule"
-	TargetService TargetType = "service"
-	TargetUnknown TargetType = "unknown"
+	TargetRule         TargetType = "rule"
+	TargetAnnouncement TargetType = "announcement"
+	TargetPaging       TargetType = "paging"
+	TargetDISA         TargetType = "disa"
+	TargetCallback     TargetType = "callback"
+	TargetVoicemail    TargetType = "voicemail"
+	TargetConference   TargetType = "conference"
+	TargetMonitor      TargetType = "monitor"
+	TargetService      TargetType = "service"
+	TargetUnknown      TargetType = "unknown"
 )
 
 // RingStrategy selects how a ring group distributes an incoming call.
@@ -169,6 +176,51 @@ func (d *DialPlan) Parse(input string) Target {
 						t.Value = fields[1]
 					}
 					return t
+				case "announcement", "announce":
+					t.Type = TargetAnnouncement
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
+				case "paging", "page":
+					t.Type = TargetPaging
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
+				case "disa":
+					t.Type = TargetDISA
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
+				case "callback":
+					t.Type = TargetCallback
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
+				case "voicemail", "vm":
+					t.Type = TargetVoicemail
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
+				case "conference", "conf":
+					t.Type = TargetConference
+					if len(fields) > 1 {
+						t.Value = fields[1]
+					}
+					return t
+				case "monitor", "whisper", "barge":
+					t.Type = TargetMonitor
+					mode := fields[0]
+					if len(fields) > 1 {
+						t.Value = mode + ":" + fields[1]
+					} else {
+						t.Value = mode
+					}
+					return t
 				case "hangup":
 					t.Type = TargetService
 					t.Value = "hangup"
@@ -237,6 +289,22 @@ func (d *DialPlan) Parse(input string) Target {
 		name := strings.TrimPrefix(input, "rule:")
 		t.Type = TargetRule
 		t.Value = name
+		return t
+	case strings.HasPrefix(input, "announcement:"):
+		t.Type = TargetAnnouncement
+		t.Value = strings.TrimPrefix(input, "announcement:")
+		return t
+	case strings.HasPrefix(input, "paging:"):
+		t.Type = TargetPaging
+		t.Value = strings.TrimPrefix(input, "paging:")
+		return t
+	case strings.HasPrefix(input, "voicemail:"):
+		t.Type = TargetVoicemail
+		t.Value = strings.TrimPrefix(input, "voicemail:")
+		return t
+	case strings.HasPrefix(input, "conference:"):
+		t.Type = TargetConference
+		t.Value = strings.TrimPrefix(input, "conference:")
 		return t
 	}
 

@@ -4,9 +4,11 @@
 package media
 
 import (
+	"math/rand"
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // maxPacket is enough for a jumbo RTP datagram; anything larger is dropped.
@@ -60,7 +62,17 @@ type Relay struct {
 	codecs    codecPlan
 	codecsSet bool
 	// tap observes forwarded audio (call recording, GOBELISK-48).
-	tap MediaTap
+	tap       MediaTap
+	extraTaps map[string]MediaTap
+
+	mohMu   sync.Mutex
+	mohStop chan struct{}
+	mohWG   sync.WaitGroup
+
+	injectMu  sync.Mutex
+	injectSeq [2]uint16
+	injectTS  [2]uint32
+	injectSS  [2]uint32
 
 	fromA, fromB   atomic.Uint64
 	bytesA, bytesB atomic.Uint64
@@ -149,18 +161,14 @@ func (r *Relay) pump(in, out *net.UDPConn, fromA bool) {
 			if !fromA {
 				src, want = plan.bIn, plan.aOut
 			}
-			if tap := r.mediaTap(); tap != nil {
-				if p, ok := ParseRTP(fwd); ok && p.PayloadType == src.PayloadType {
-					if samples, ok := decodePCM(src.Codec, p.Payload); ok {
-						leg := "a"
-						if !fromA {
-							leg = "b"
-						}
-						tap.Write(leg, samples)
-					}
+			r.dispatchTaps(fromA, fwd, src.Codec, src.PayloadType, true)
+			fwd = r.mapPayload(fwd, src, want)
+		} else if r.hasTaps() {
+			if p, ok := ParseRTP(fwd); ok {
+				if c := staticCodec(p.PayloadType); c != "" {
+					r.dispatchTaps(fromA, fwd, c, p.PayloadType, false)
 				}
 			}
-			fwd = r.mapPayload(fwd, src, want)
 		}
 		if fromA {
 			r.fromA.Add(1)
@@ -222,11 +230,189 @@ func (r *Relay) Stats() Stats {
 	}
 }
 
+// SetExtraTap attaches a named secondary tap (such as a live call monitor)
+// alongside the primary recorder tap.
+func (r *Relay) SetExtraTap(id string, t MediaTap) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.extraTaps == nil {
+		r.extraTaps = make(map[string]MediaTap)
+	}
+	if t == nil {
+		delete(r.extraTaps, id)
+		return
+	}
+	r.extraTaps[id] = t
+}
+
+// RemoveExtraTap detaches a secondary tap.
+func (r *Relay) RemoveExtraTap(id string) {
+	r.SetExtraTap(id, nil)
+}
+
+func (r *Relay) hasTaps() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.tap != nil || len(r.extraTaps) > 0
+}
+
+func (r *Relay) dispatchTaps(fromA bool, pkt []byte, codec Codec, pt uint8, checkPT bool) {
+	r.mu.Lock()
+	primary := r.tap
+	var extras []MediaTap
+	for _, et := range r.extraTaps {
+		extras = append(extras, et)
+	}
+	r.mu.Unlock()
+	if primary == nil && len(extras) == 0 {
+		return
+	}
+	p, ok := ParseRTP(pkt)
+	if !ok || (checkPT && p.PayloadType != pt) {
+		return
+	}
+	samples, ok := decodePCM(codec, p.Payload)
+	if !ok {
+		return
+	}
+	leg := "a"
+	if !fromA {
+		leg = "b"
+	}
+	if primary != nil {
+		primary.Write(leg, samples)
+	}
+	for _, et := range extras {
+		et.Write(leg, samples)
+	}
+}
+
+// InjectPCM sends an encoded 8 kHz PCM frame toward targetLeg ("a" = caller,
+// "b" = callee) using that leg's negotiated codec (defaulting to PCMU/0).
+func (r *Relay) InjectPCM(targetLeg string, samples []int16) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	isA := targetLeg == "a" || targetLeg == "caller"
+	idx := 1
+	if isA {
+		idx = 0
+	}
+
+	r.mu.Lock()
+	conn := r.connB
+	dst := r.peerB
+	fmtOut := Format{PayloadType: 0, Codec: CodecPCMU}
+	if r.codecsSet {
+		fmtOut = r.codecs.bOut
+	}
+	if isA {
+		conn = r.connA
+		dst = r.peerA
+		if r.codecsSet {
+			fmtOut = r.codecs.aOut
+		}
+	}
+	r.mu.Unlock()
+
+	if dst == nil || conn == nil {
+		return nil
+	}
+	if fmtOut.Codec == "" {
+		fmtOut = Format{PayloadType: 0, Codec: CodecPCMU}
+	}
+	payload, err := EncodePCM(fmtOut.Codec, samples)
+	if err != nil {
+		return err
+	}
+
+	r.injectMu.Lock()
+	if r.injectSS[idx] == 0 {
+		r.injectSS[idx] = rand.Uint32() | 1
+		r.injectSeq[idx] = uint16(rand.Intn(0xffff))
+	}
+	seq := r.injectSeq[idx]
+	ts := r.injectTS[idx]
+	ssrc := r.injectSS[idx]
+	r.injectSeq[idx]++
+	r.injectTS[idx] += uint32(len(samples))
+	r.injectMu.Unlock()
+
+	pkt := buildRTPPacket(fmtOut.PayloadType, seq, ts, ssrc, payload, false)
+	_, err = conn.WriteToUDP(pkt, dst)
+	return err
+}
+
+// StartMOH streams looping Music on Hold PCM frames toward targetLeg ("a" or
+// "b") until StopMOH or Close is called.
+func (r *Relay) StartMOH(targetLeg string, samples []int16) {
+	if len(samples) == 0 {
+		samples = HoldMusicLoopPCM()
+	}
+	r.StopMOH()
+
+	r.mohMu.Lock()
+	select {
+	case <-r.closed:
+		r.mohMu.Unlock()
+		return
+	default:
+	}
+	stop := make(chan struct{})
+	r.mohStop = stop
+	r.mohWG.Add(1)
+	r.mohMu.Unlock()
+
+	go func() {
+		defer r.mohWG.Done()
+		ticker := time.NewTicker(FrameDuration)
+		defer ticker.Stop()
+		offset := 0
+		for {
+			select {
+			case <-r.closed:
+				return
+			case <-stop:
+				return
+			case <-ticker.C:
+				end := offset + FrameSamples
+				if end > len(samples) {
+					end = len(samples)
+				}
+				frame := samples[offset:end]
+				if len(frame) < FrameSamples {
+					padded := make([]int16, FrameSamples)
+					copy(padded, frame)
+					frame = padded
+				}
+				_ = r.InjectPCM(targetLeg, frame)
+				offset += FrameSamples
+				if offset >= len(samples) {
+					offset = 0
+				}
+			}
+		}
+	}()
+}
+
+// StopMOH halts any active Music on Hold streamer.
+func (r *Relay) StopMOH() {
+	r.mohMu.Lock()
+	stop := r.mohStop
+	r.mohStop = nil
+	r.mohMu.Unlock()
+	if stop != nil {
+		close(stop)
+	}
+	r.mohWG.Wait()
+}
+
 // Close stops forwarding and releases both sockets.
 func (r *Relay) Close() error {
 	var err error
 	r.closeOnce.Do(func() {
 		close(r.closed)
+		r.StopMOH()
 		err = r.connA.Close()
 		if e := r.connB.Close(); err == nil {
 			err = e

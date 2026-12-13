@@ -56,6 +56,10 @@ type FeatureConfig struct {
 	FeatureCodes FeatureCodeConfig `yaml:"feature_codes"`
 	// Park is the call-park orbit (GOBELISK-12).
 	Park ParkConfig `yaml:"park"`
+	// MOH controls Music on Hold (GOBELISK-56).
+	MOH MOHConfig `yaml:"moh"`
+	// DISA controls Direct Inward System Access & Callback (GOBELISK-17).
+	DISA DISAConfig `yaml:"disa"`
 }
 
 // TrunkConfig is one provisioned trunk (GOBELISK-24). The config file is the
@@ -187,6 +191,8 @@ type FeatureCodeConfig struct {
 	// (GOBELISK-43).
 	AgentLogin  string `yaml:"agent_login"`
 	AgentLogout string `yaml:"agent_logout"`
+	// VoicemailCheck dials into the caller's own mailbox (e.g. *97).
+	VoicemailCheck string `yaml:"voicemail_check"`
 }
 
 // enabled returns the effective master switch (default: on).
@@ -278,6 +284,19 @@ type Config struct {
 	CDR CDRConfig `yaml:"cdr"`
 	// Queues are call queues (ACD) entered from the dialplan (GOBELISK-42).
 	Queues []QueueConfig `yaml:"queues"`
+	// Announcements defines audio announcements (GOBELISK-57).
+	Announcements []AnnouncementConfig `yaml:"announcements"`
+	// PagingGroups defines intercom/paging groups (GOBELISK-16).
+	PagingGroups []PagingConfig `yaml:"paging_groups"`
+	// Voicemail configures per-extension voicemail boxes and MWI (GOBELISK-31..36).
+	Voicemail VoicemailConfig `yaml:"voicemail"`
+	// Conferences configures moderated conference rooms (GOBELISK-37..41).
+	Conferences []ConferenceConfig `yaml:"conferences"`
+	// ExtensionTemplates & BulkExtensions handle bulk extension provisioning (GOBELISK-26).
+	ExtensionTemplates []ExtensionTemplate  `yaml:"extension_templates"`
+	BulkExtensions     []BulkExtensionRange `yaml:"bulk_extensions"`
+	// Provisioning serves XML device provisioning over HTTP (GOBELISK-27).
+	Provisioning ProvisioningConfig `yaml:"provisioning"`
 	// Rules configures programmable SIP rules (expr-lang).
 	Rules RulesConfig `yaml:"rules"`
 }
@@ -382,6 +401,12 @@ type SecurityConfig struct {
 	ExtensionNetworks map[string][]string `yaml:"extension_networks"`
 	// TrunkNetworks restricts calls arriving on a provisioned trunk.
 	TrunkNetworks map[string][]string `yaml:"trunk_networks"`
+	// BruteForce enables rate-limiting on failed SIP registrations/auth (GOBELISK-62).
+	BruteForce BruteForceConfig `yaml:"brute_force"`
+	// EnforceSRTP rejects plain RTP/AVP offers lacking crypto/SAVP (GOBELISK-62).
+	EnforceSRTP bool `yaml:"enforce_srtp"`
+	// AuditLogPath appends JSON security audit events when set (GOBELISK-62).
+	AuditLogPath string `yaml:"audit_log_path"`
 }
 
 // RecordingConfig controls call recording. Recording needs the media relay
@@ -577,12 +602,13 @@ func Default() *Config {
 			DNDExtensions: []string{},
 			CallForward:   map[string]ForwardConfig{},
 			FeatureCodes: FeatureCodeConfig{
-				Enabled:     Bool(true),
-				DNDOn:       "*78",
-				DNDOff:      "*79",
-				Park:        "*70",
-				AgentLogin:  "*81",
-				AgentLogout: "*82",
+				Enabled:        Bool(true),
+				DNDOn:          "*78",
+				DNDOff:         "*79",
+				Park:           "*70",
+				AgentLogin:     "*81",
+				AgentLogout:    "*82",
+				VoicemailCheck: "*97",
 			},
 			Park: ParkConfig{
 				OrbitStart:     701,
@@ -635,6 +661,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Server.TLSPort == 0 {
 		cfg.Server.TLSPort = 15061
+	}
+	if err := cfg.ExpandExtensionTemplates(); err != nil {
+		return nil, err
 	}
 	if err := cfg.ValidateSecurity(); err != nil {
 		return nil, err

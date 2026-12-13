@@ -24,19 +24,5 @@ func (r *Relay) mediaTap() MediaTap {
 // decodePCM converts a G.711 payload to linear PCM. ok is false for codecs the
 // relay cannot decode.
 func decodePCM(codec Codec, payload []byte) ([]int16, bool) {
-	switch codec {
-	case CodecPCMU:
-		out := make([]int16, len(payload))
-		for i, b := range payload {
-			out[i] = mulawToLinear(b)
-		}
-		return out, true
-	case CodecPCMA:
-		out := make([]int16, len(payload))
-		for i, b := range payload {
-			out[i] = alawToLinear(b)
-		}
-		return out, true
-	}
-	return nil, false
+	return DecodePCM(codec, payload)
 }

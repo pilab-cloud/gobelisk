@@ -20,6 +20,45 @@ type Format struct {
 	Codec       Codec
 }
 
+// EncodePCM encodes 16-bit linear PCM samples into the target G.711 codec.
+func EncodePCM(to Codec, samples []int16) ([]byte, error) {
+	out := make([]byte, len(samples))
+	switch to {
+	case CodecPCMU:
+		for i, s := range samples {
+			out[i] = linearToMulaw(s)
+		}
+		return out, nil
+	case CodecPCMA:
+		for i, s := range samples {
+			out[i] = linearToAlaw(s)
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("unsupported PCM encoding codec %q", to)
+	}
+}
+
+// DecodePCM decodes a G.711 RTP payload into 16-bit linear PCM samples.
+func DecodePCM(from Codec, payload []byte) ([]int16, bool) {
+	switch from {
+	case CodecPCMU:
+		out := make([]int16, len(payload))
+		for i, b := range payload {
+			out[i] = mulawToLinear(b)
+		}
+		return out, true
+	case CodecPCMA:
+		out := make([]int16, len(payload))
+		for i, b := range payload {
+			out[i] = alawToLinear(b)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
 // Transcode converts an audio payload from one codec to another. The payload
 // length is preserved; PCMU and PCMA are both 8 kHz, 8-bit G.711, so no
 // resampling is involved.

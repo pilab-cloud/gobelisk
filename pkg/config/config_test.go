@@ -185,3 +185,39 @@ func TestLoadRulesConfig(t *testing.T) {
 		t.Fatalf("unexpected OnRoute: %+v", c.Rules.OnRoute)
 	}
 }
+
+func TestExpandExtensionTemplates(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	data := `
+extension_templates:
+  - name: desk
+    password_prefix: "pw-"
+    call_waiting: false
+    allowed_networks:
+      - 10.0.0.0/8
+    voicemail: true
+bulk_extensions:
+  - template: desk
+    start: 201
+    end: 203
+`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, ext := range []string{"201", "202", "203"} {
+		if got := c.Auth.Users[ext]; got != "pw-"+ext {
+			t.Errorf("Auth.Users[%s] = %q, want pw-%s", ext, got, ext)
+		}
+		if got, ok := c.Features.CallWaitingExtensions[ext]; !ok || got {
+			t.Errorf("CallWaiting[%s] = (%v, %v), want (false, true)", ext, got, ok)
+		}
+		if nets := c.Security.ExtensionNetworks[ext]; len(nets) != 1 || nets[0] != "10.0.0.0/8" {
+			t.Errorf("ExtensionNetworks[%s] = %v, want [10.0.0.0/8]", ext, nets)
+		}
+	}
+}
