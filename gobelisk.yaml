@@ -46,6 +46,18 @@ features:
     park: "*70"
     agent_login: "*81"
     agent_logout: "*82"
+    voicemail_check: "*97"
+  # Music on Hold (GOBELISK-56) and DISA / Callback (GOBELISK-17).
+  moh:
+    enabled: false
+    audio_file: ""
+  disa:
+    enabled: false
+    pin: ""
+    callerid: ""
+    max_digits: 16
+    callback_delay_seconds: 2
+    callback_destination: ""
   # Call parking (GOBELISK-12): slots are the numbers
   # orbit_start .. orbit_start+orbit_size-1 (unregistered numbers only —
   # a registered extension always rings normally). timeout is how long a
@@ -141,6 +153,31 @@ security:
   allowed_networks: []
   extension_networks: {}
   trunk_networks: {}
+  brute_force:
+    enabled: false
+    max_attempts: 5
+    window_seconds: 60
+    ban_seconds: 300
+  enforce_srtp: false
+  audit_log_path: ""
+
+# Voicemail, Conferences, Announcements, Paging & Provisioning.
+announcements: []
+paging_groups: []
+voicemail:
+  enabled: false
+  dir: "voicemail"
+  max_seconds: 120
+  retention_days: 30
+  mwi_enabled: true
+conferences: []
+extension_templates: []
+bulk_extensions: []
+provisioning:
+  enabled: false
+  server_host: ""
+  sip_port: 5060
+  auth_token: ""
 
 # Pir² meeting integration. A meeting reached with `route <number> -> meeting
 # <name>` is sent to the bridge SIP peer as sip:<name>@<peer>: the bridge is a
@@ -210,3 +247,6 @@ rules:
   #    set_headers:
   #      Alert-Info: "<http://pbx.local/vip.wav>"
   #    destination: "100"
+  on_response: []
+  on_call_end: []
+  named: {}

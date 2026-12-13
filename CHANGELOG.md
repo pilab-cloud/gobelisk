@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Goroutine-safe programmable SIP rules engine (`pkg/rules`) powered by `expr-lang`:
+  `on_request`, `on_register`, `on_route`, `on_response`, `on_call_end`, and dialplan
+  `rule <name>` targets with lazy zero-copy header accessors, `Headers()`, `Webhook()`,
+  `Log()`, and `gobelisk manage rules validate/test` CLI helpers (`docs/rules.md`).
+- Full Voicemail & MWI (`pkg/voicemail`, `pkg/pbx/voicemail.go`, `*97`, RFC 3842 NOTIFY/SUBSCRIBE,
+  greetings, SMTP MIME WAV attachments, retention pruning, optional ASR transcription).
+- Moderated Conference Bridge (`pkg/rooms`, `pkg/pbx/conference.go`, 8 kHz `media.Mixer`,
+  participant/admin PINs, WAV recording, DTMF & REST moderation, max participants, locked state).
+- Terminating IVR UAS (`pkg/pbx/ivr_uas.go`), Music on Hold (`GOBELISK-56`), Announcements
+  (`GOBELISK-57`), Paging/Intercom (`GOBELISK-16`), DISA & Callback (`GOBELISK-17`), and Call
+  Monitor / Whisper / Barge (`GOBELISK-51`).
+- Extension templates & bulk provisioning (`GOBELISK-26`), XML HTTP device provisioning
+  (`/provision/{ext}.xml`, `GOBELISK-27`), security hardening (brute-force ban, `EnforceSRTP`,
+  JSON audit log, `GOBELISK-62`), REST API (`/api/v1/*`, `GOBELISK-64`), and `pkg/apps` registry.
 - Time groups and time conditions in the dialplan: named clock windows
   (weekday sets, overnight wrap) route a dialed name to an in-window or
   otherwise destination (GOBELISK-19).

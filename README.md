@@ -32,10 +32,13 @@ Gobelisk is a free, modern, and extensible PBX server built from the ground up i
 | --------------------------- | --------- | ---------------------------------------------------------------- |
 | **SIP Stack**               | ✅ Stable | RFC 3261 compliant SIP implementation with UDP/TCP/TLS support   |
 | **Call Routing**            | ✅ Stable | Flexible dialplan with wildcard matching and intelligent routing |
-| **IVR Menus**               | ✅ Stable | Interactive Voice Response with DTMF collection                  |
-| **Extension Management**    | ✅ Stable | Full CRUD operations via the Connect/gRPC API                    |
-| **Room/Conference Support** | ✅ Stable | Basic conferencing with participant tracking                     |
-| **Voicemail**               | 🟡 Beta   | Voicemail infrastructure; speech via the pluggable engine         |
+| **IVR Menus**               | ✅ Stable | Terminating UAS with RFC 2833 & SIP INFO DTMF, nesting, and WAV recording |
+| **Extension Management**    | ✅ Stable | CRUD via Connect/gRPC & REST, bulk templates, and XML device provisioning |
+| **Room/Conference Support** | ✅ Stable | 8 kHz mix-minus conference bridge, PINs, WAV recording, mute/kick/lock |
+| **Voicemail**               | ✅ Stable | Mailboxes, greetings, `*97`, RFC 3842 MWI, SMTP WAV attachments, retention |
+| **MOH, Paging & DISA**      | ✅ Stable | Music on Hold (queue/hold), announcements, paging/intercom, DISA/callback |
+| **Call Monitor**            | ✅ Stable | Listen-only monitor, whisper (coach-to-agent), and 3-way barge |
+| **Security & REST API**     | ✅ Stable | Source ACLs, brute-force banning, SRTP enforcement, audit log, `/api/v1/*` |
 | **Call Transfer**           | ✅ Stable | Attended (Replaces, RFC 3891) and blind (REFER, RFC 5589) transfer |
 | **Call Center (ACD)**       | ✅ Stable | Queues, strategies, agent login/logout, wrap-up, overflow, SLA     |
 | **Trunk Management**        | ✅ Stable | SIP/PSTN provisioning, registration, health, routing and LCR      |
@@ -94,8 +97,11 @@ Gobelisk is built with a modular architecture, separating concerns for maximum f
 - **`pkg/pbx/`** - Core PBX server logic and call handling
 - **`pkg/dialplan/`** - Call routing and dialplan engine
 - **`pkg/rules/`** - Goroutine-safe programmable SIP rules engine (`expr-lang`) — see [docs/rules.md](docs/rules.md)
-- **`pkg/ivr/`** - Interactive Voice Response system
-- **`pkg/rooms/`** - Conference room management
+- **`pkg/media/`** - RTP relay, G.711 transcoding, WAV/tone generation, RTP `Session`, and 8 kHz mix-minus `Mixer`
+- **`pkg/ivr/`** - Interactive Voice Response system & nested flow/recording runtime
+- **`pkg/voicemail/`** - Per-mailbox storage, WAV greetings, MWI counts, retention pruning, and MIME email delivery
+- **`pkg/rooms/`** - Moderated conference room state (roles, mute, lock, kick)
+- **`pkg/apps/`** - Lightweight pluggable PBX application registry
 - **`pkg/speech/`** - Pluggable speech-to-text / text-to-speech engine (no-op by default)
 - **`cmd/`** - CLI commands and entry points
 - **`proto/`** - Connect/gRPC API definitions
